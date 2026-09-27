@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import shutil
 from pathlib import Path
 
 from stage_csi_molecule_gun_from_min import (
@@ -58,17 +57,13 @@ End
 
 Properties
   BondOrders Yes
-  Charges Yes
 End
 
 Engine ReaxFF
   ForceField {forcefield_rel}
   TaperBO Yes
   Charges
-    Solver Direct
-    Converge
-      Charge 1.0e-6
-    End
+    Solver None
   End
 EndEngine
 EOF
@@ -83,7 +78,7 @@ def main() -> int:
     parser.add_argument("--projectile", choices=PROJECTILES, default="Si")
     parser.add_argument("--speeds", type=float, nargs="+", default=(0.004, 0.006, 0.012))
     parser.add_argument("--heights", type=float, nargs="+", default=(4.0, 5.0, 6.0))
-    parser.add_argument("--charge-modes", nargs="+", choices=("slab_neutral", "unconstrained"), default=("slab_neutral", "unconstrained"))
+    parser.add_argument("--charge-modes", nargs="+", choices=("slab_neutral", "unconstrained", "no_charges"), default=("slab_neutral", "unconstrained"))
     args = parser.parse_args()
     campaign = args.campaign
     root = campaign / "07_stability_matrix"
@@ -100,7 +95,7 @@ def main() -> int:
         )
         substrate_dir = root / "substrate_only" / substrate
         substrate_dir.mkdir(parents=True, exist_ok=True)
-        (substrate_dir / "run_substrate.sh").write_text(substrate_script(substrate, substrate_system, "../../../../00_inputs/ffield_growth_test", args.nsteps, args.temperature))
+        (substrate_dir / "run_substrate.sh").write_text(substrate_script(substrate, substrate_system, "../../../00_inputs/ffield_growth_test", args.nsteps, args.temperature))
         (substrate_dir / "run_substrate.sh").chmod(0o755)
         for speed in args.speeds:
             for height in args.heights:
@@ -115,7 +110,7 @@ def main() -> int:
                         system_name=f"{args.projectile}Projectile",
                         substrate_system=substrate_system,
                         coords=coords_insert,
-                        forcefield_rel="../../../../00_inputs/ffield_growth_test",
+                        forcefield_rel="../../../00_inputs/ffield_growth_test",
                         temperature=args.temperature,
                         speed_a_fs=speed,
                         min_distance_a=3.0,
@@ -131,6 +126,26 @@ def main() -> int:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+    launcher = root / "run_all_stability.sh"
+    launcher.write_text(
+        "#!/bin/bash\nset -u\n"
+        "status=0\n"
+        + "\n".join(
+            f"(cd '{Path(row['run_dir']).relative_to(root)}' && bash run_gun.sh) || status=$?"
+            for row in rows
+        )
+        + "\nexit $status\n"
+    )
+    launcher.chmod(0o755)
+    substrate_launcher = root / "run_substrate_controls.sh"
+    substrate_launcher.write_text(
+        "#!/bin/bash\nset -u\n"
+        "status=0\n"
+        "(cd substrate_only/terrace_cface_clean && bash run_substrate.sh) || status=$?\n"
+        "(cd substrate_only/step1bl_cface_C_edge && bash run_substrate.sh) || status=$?\n"
+        "exit $status\n"
+    )
+    substrate_launcher.chmod(0o755)
     print(f"Staged {len(rows)} deposition diagnostics plus substrate-only runs in {root}")
     return 0
 

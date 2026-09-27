@@ -3500,17 +3500,13 @@ End
 
 Properties
   BondOrders Yes
-  Charges Yes
 End
 
 Engine ReaxFF
-  ForceField ../../../../00_inputs/ffield_growth_test
+  ForceField ../../../00_inputs/ffield_growth_test
   TaperBO Yes
   Charges
-    Solver Direct
-    Converge
-      Charge 1.0e-6
-    End
+    Solver None
   End
 EndEngine
 EOF

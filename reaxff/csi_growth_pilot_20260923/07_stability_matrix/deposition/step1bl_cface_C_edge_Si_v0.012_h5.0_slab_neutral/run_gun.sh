@@ -3383,7 +3383,7 @@ Properties
 End
 
 Engine ReaxFF
-  ForceField ../../../../00_inputs/ffield_growth_test
+  ForceField ../../../00_inputs/ffield_growth_test
   TaperBO Yes
   Charges
     Solver Direct

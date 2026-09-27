@@ -173,6 +173,7 @@ def gun_script(
       Charge 1.0e-6
     End
   End"""
+        properties_block = "  Charges Yes\n"
     elif charge_mode == "unconstrained":
         charge_block = """  Charges
     Solver Direct
@@ -180,6 +181,12 @@ def gun_script(
       Charge 1.0e-6
     End
   End"""
+        properties_block = "  Charges Yes\n"
+    elif charge_mode == "no_charges":
+        charge_block = """  Charges
+    Solver None
+  End"""
+        properties_block = ""
     else:
         raise ValueError(f"unsupported charge mode: {charge_mode}")
     return f"""#!/bin/bash
@@ -237,8 +244,7 @@ End
 
 Properties
   BondOrders Yes
-  Charges Yes
-End
+{properties_block}End
 
 Engine ReaxFF
   ForceField {forcefield_rel}

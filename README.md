@@ -106,7 +106,10 @@ python scripts/stage_reaxff_stability_matrix.py
 This creates `reaxff/csi_growth_pilot_20260923/07_stability_matrix` with
 substrate-only controls plus Si deposition at `0.004`, `0.006`, and
 `0.012 Å/fs`, initial heights of `4`, `5`, and `6 Å`, and both `slab_neutral`
-and `unconstrained` charge modes. These are short 5,000-step diagnostics.
+and `unconstrained` charge modes. If the EEM charge solve is unstable for the
+selected force field, stage the diagnostic set with `--charge-modes no_charges`;
+this uses `Engine ReaxFF / Charges / Solver None` and omits charge properties.
+These are short 5,000-step diagnostics.
 
 Launch each case from its own directory so the relative force-field path
 resolves correctly. Summarize logs with:
