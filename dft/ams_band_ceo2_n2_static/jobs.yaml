@@ -1,0 +1,147 @@
+jobs:
+- job_name: terrace_clean
+  surface: terrace
+  fragment: clean
+  description: bare relaxed slab reference
+  atoms: 192
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/terrace_clean
+- job_name: terrace_O
+  surface: terrace
+  fragment: O
+  description: one adsorbed oxygen atom; CeO2 oxygen-activity proxy
+  atoms: 193
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/terrace_O
+- job_name: terrace_N
+  surface: terrace
+  fragment: N
+  description: one adsorbed/activated nitrogen atom; N2 chemistry proxy, not molecular
+    N2
+  atoms: 193
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/terrace_N
+- job_name: terrace_CeO
+  surface: terrace
+  fragment: CeO
+  description: CeO fragment on surface; reduced ceria/oxygen-scavenging proxy
+  atoms: 194
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/terrace_CeO
+- job_name: terrace_CeO2
+  surface: terrace
+  fragment: CeO2
+  description: CeO2-like fragment near surface
+  atoms: 195
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/terrace_CeO2
+- job_name: terrace_CeO2_N
+  surface: terrace
+  fragment: CeO2_N
+  description: CeO2-like fragment with nearby activated nitrogen
+  atoms: 196
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/terrace_CeO2_N
+- job_name: step_clean
+  surface: step
+  fragment: clean
+  description: bare relaxed slab reference
+  atoms: 176
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/step_clean
+- job_name: step_O
+  surface: step
+  fragment: O
+  description: one adsorbed oxygen atom; CeO2 oxygen-activity proxy
+  atoms: 177
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/step_O
+- job_name: step_N
+  surface: step
+  fragment: N
+  description: one adsorbed/activated nitrogen atom; N2 chemistry proxy, not molecular
+    N2
+  atoms: 177
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/step_N
+- job_name: step_CeO
+  surface: step
+  fragment: CeO
+  description: CeO fragment on surface; reduced ceria/oxygen-scavenging proxy
+  atoms: 178
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/step_CeO
+- job_name: step_CeO2
+  surface: step
+  fragment: CeO2
+  description: CeO2-like fragment near surface
+  atoms: 179
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/step_CeO2
+- job_name: step_CeO2_N
+  surface: step
+  fragment: CeO2_N
+  description: CeO2-like fragment with nearby activated nitrogen
+  atoms: 180
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  top_surface: C-face after z inversion of supplied CIF
+  screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+  interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+    not final barriers.
+  path: dft/ams_band_ceo2_n2_static/step_CeO2_N

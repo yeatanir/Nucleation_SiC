@@ -1,0 +1,6 @@
+extends: wafer_165mm_reduced.yaml
+terrace:
+  scenario: uniform_2BL
+  center_multiplier_BL: 2.0
+  edge_multiplier_BL: 2.0
+  azimuthal_multiplier_BL: 0.0

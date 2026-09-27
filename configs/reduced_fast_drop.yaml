@@ -1,0 +1,2 @@
+extends: reduced_current_recipe.yaml
+recipe_variant: instant_drop

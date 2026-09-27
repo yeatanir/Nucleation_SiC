@@ -1,0 +1,5 @@
+allow_placeholders: true
+recipe: data/recipe_current.yaml
+parameter_registry: data/parameter_registry.yaml
+kmc_milestone: KMC-1
+note: Smoke-test config only; production KMC is gated behind barrier acquisition and validation.

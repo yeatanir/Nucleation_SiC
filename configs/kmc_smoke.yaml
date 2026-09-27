@@ -1,0 +1,11 @@
+allow_placeholders: true
+lattice:
+  nx: 16
+  ny: 16
+  face: C-face
+  polytype: 4H
+  offcut_degree: 4.0
+events:
+  deposition: [Si, C]
+  diffusion: terrace
+  steps: perfect_absorbing

@@ -1,0 +1,23 @@
+allow_placeholders: false
+recipe: data/recipe_current.yaml
+parameter_registry: data/parameter_registry.yaml
+transport:
+  pressure_model: graphite_buffered_two_regime
+  diffusive_transition_Torr: 20.0
+  reference_pressure_Torr: 600.0
+  reference_flux_m2_s:
+    Si: 1.0
+    Si2C: 0.3
+    SiC2: 0.2
+  note: Legacy dimensionless sensitivity fluxes are retained only for explicit inverse-pressure tests.
+source_thermodynamics:
+  model: SiC_plus_graphite_vallejos_2026_table
+  source_temperature_K: 2473.0
+  note: Use actual source-temperature calibration when available; 2473 K is the paper's benchmark table point.
+surface:
+  surface_diffusivity_m2_s: 1.0e-8
+  active_area_m2: 1.0e-12
+nucleation:
+  mode: reactor_supersaturation
+  relative_delta_mu_j: 1.0e-20
+  relative_rate_m2_s_at_reference: 1.0

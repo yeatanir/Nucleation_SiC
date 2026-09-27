@@ -1,0 +1,37 @@
+allow_placeholders: false
+recipe: data/recipe_current.yaml
+parameter_registry: data/parameter_registry.yaml
+wafer:
+  diameter_mm: 165.0
+  n_radial: 80
+  n_azimuthal: 180
+source_thermodynamics:
+  model: SiC_plus_graphite_vallejos_2026_table
+  source_temperature_K: 2473.0
+transport:
+  diffusive_transition_Torr: 20.0
+temperature_field:
+  center_temperature_C: 2046.0
+  edge_delta_C: 10.0
+  azimuthal_delta_C: 0.0
+flux_modifier:
+  radial_edge_gain: 0.10
+  azimuthal_gain: 0.0
+terrace:
+  scenario: radial_bunched_tail
+  center_multiplier_BL: 1.0
+  edge_multiplier_BL: 4.0
+  azimuthal_multiplier_BL: 0.0
+surface:
+  surface_diffusivity_m2_s: 1.0e-8
+nucleation:
+  note: Phenomenological reduced hazard law for scale-up/sensitivity only, not calibrated polytype prediction.
+  buildup_exponent: 2.0
+  temperature_activation_K: 0.0
+  base_rate_m2_s:
+    4H: 1.0e-8
+    6H: 2.0e-9
+    3C: 5.0e-10
+comparison:
+  hold_min: 150.0
+  n_time: 721

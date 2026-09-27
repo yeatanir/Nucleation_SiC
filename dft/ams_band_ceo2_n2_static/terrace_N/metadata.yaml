@@ -1,0 +1,12 @@
+job_name: terrace_N
+surface: terrace
+fragment: N
+description: one adsorbed/activated nitrogen atom; N2 chemistry proxy, not molecular
+  N2
+atoms: 193
+source_cif: dft/SiC.cif
+orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+top_surface: C-face after z inversion of supplied CIF
+screening_level: AMS BAND PBE/DZP/ZORA scalar, GeometryOptimization
+interpretation: Use relative terrace-vs-step preferences and relaxed motifs only;
+  not final barriers.

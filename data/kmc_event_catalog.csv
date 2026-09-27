@@ -1,0 +1,10 @@
+event,species,location,barrier_eV,prefactor_s-1,status,source,notes
+terrace_diffusion,Si,terrace,0.96,1.0e13,prior,DFT-literature,Use as C-face sanity-check prior until ReaxFF/DFT calibration.
+terrace_diffusion,C,terrace,1.10,1.0e13,prior,DFT-literature,Use cautiously; C-face carbon is chemically reactive.
+step_crossing,Si,descending_step,0.20,1.0e13,prior,DFT-literature,Reference step barrier from stepped SiC literature.
+step_attachment,Si,step_edge,,,to_calibrate,ReaxFF,Extract from lower-bilayer and direct-edge deposition.
+step_attachment,C,step_edge,,,to_calibrate,ReaxFF,Extract from lower-bilayer and direct-edge deposition.
+cluster_dissociation,SiC,dimer,,,to_calibrate,ReaxFF,Determine whether dimers are metastable at 2500 K.
+cluster_stabilization,SiC,trimer,,,to_calibrate,ReaxFF,Test C-Si-C and Si-C-Si motifs.
+precursor_dissociation,Si2C,terrace,,,to_calibrate,ReaxFF,Measure product distribution after adsorption.
+precursor_dissociation,SiC2,terrace,,,to_calibrate,ReaxFF,Measure product distribution after adsorption.

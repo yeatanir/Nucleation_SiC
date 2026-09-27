@@ -1,0 +1,6 @@
+extends: wafer_165mm_cfd_coupled.yaml
+terrace:
+  scenario: flat_1BL_flux_only
+  center_multiplier_BL: 1.0
+  edge_multiplier_BL: 1.0
+  azimuthal_multiplier_BL: 0.0

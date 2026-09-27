@@ -1,0 +1,20 @@
+model: vicinal_reference
+temperature_K: 2500.0
+terrace_width_nm: 3.595
+critical_nucleus_size: 2
+surface_cell_area_m2: 1.0e-19
+site_spacing_A: 3.073
+attempt_frequency_s-1: 1.0e13
+barriers_eV:
+  Si_terrace_diffusion: 0.96
+  C_terrace_diffusion: 1.10
+  Si_step_crossing: 0.20
+flux_species: [Si, Si2C, SiC2]
+boundary_conditions:
+  step_parallel: periodic
+  terrace_normal: bounded_by_steps
+status: reference_model
+notes:
+  - Critical size i=2 is a provisional hypothesis from the 2026 vicinal LKMC paper.
+  - Barriers are priors and must be replaced or uncertainty-bounded with ReaxFF/DFT.
+  - This configuration is a validation baseline, not a production wafer prediction.

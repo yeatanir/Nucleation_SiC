@@ -1,0 +1,22 @@
+column,units,required,description
+case_id,categorical,no,CFD case or recipe identifier; useful when concatenating multiple simulations
+time_s,s,yes,Simulation time in seconds; should follow the same time origin used for the pressure recipe
+r_m,m,yes,Seed-surface radial coordinate from wafer center; edge is 0.0825 m for 165 mm seed
+phi_rad,rad,yes,Seed-surface azimuth in radians; use 0 for axisymmetric annular output
+x_m,m,no,Cartesian x coordinate of seed-surface face/cell centroid
+y_m,m,no,Cartesian y coordinate of seed-surface face/cell centroid
+cell_area_m2,m2,no,Area represented by this seed-surface sample; recommended for nonuniform CFD meshes
+T_seed_K,K,yes,Local seed/growth-surface temperature
+P_total_Pa,Pa,yes,Local or chamber total pressure at the seed surface
+J_Si_mol_m2_s,mol/m2/s,yes,Normal molar flux of Si(g) arriving at the seed; positive toward seed
+J_SiC2_mol_m2_s,mol/m2/s,yes,Normal molar flux of SiC2(g) arriving at the seed; positive toward seed
+J_Si2C_mol_m2_s,mol/m2/s,yes,Normal molar flux of Si2C(g) arriving at the seed; positive toward seed
+p_Si_Pa,Pa,no,Local Si(g) partial pressure at or adjacent to seed surface
+p_SiC2_Pa,Pa,no,Local SiC2(g) partial pressure at or adjacent to seed surface
+p_Si2C_Pa,Pa,no,Local Si2C(g) partial pressure at or adjacent to seed surface
+u_normal_m_s,m/s,no,Gas velocity component normal to seed; sign convention should be documented
+u_tangential_m_s,m/s,no,Representative in-plane gas velocity magnitude along seed surface
+boundary_layer_thickness_m,m,no,Estimated local gas concentration/thermal boundary-layer thickness if available
+T_source_nearest_K,K,no,Temperature of source region connected to this seed-surface streamline or global source value
+source_to_seed_distance_m,m,no,Local or nominal source-seed separation used by CFD
+notes,categorical,no,Any local mesh/physics note; leave blank if not needed

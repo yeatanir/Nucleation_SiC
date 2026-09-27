@@ -1,0 +1,116 @@
+# SiC PVT Nucleation Digital Twin
+
+Multiscale modeling tools for early-stage 4H-SiC PVT growth on vicinal C-face seeds. The project connects reactor-scale CFD fields to surface diffusion, step-flow capture, terrace nucleation, and polytype-risk metrics.
+
+## Model layers
+
+```text
+CFD: T(r, phi, t), J_Si, J_Si2C, J_SiC2
+        |
+        v
+BCF / vicinal KMC: surface diffusion, step capture, cluster stability
+        |
+        v
+Wafer model: step-flow probability, nucleation hazard, polytype risk
+        |
+        v
+Experiment: AFM, Raman/XRD, growth rate, composition, edge defects
+```
+
+The current implementation has two complementary levels:
+
+- `sic_pvt.wafer_model`: the existing fast radial/wafer-scale reduced model.
+- `sic_pvt.kmc.vicinal`: a transparent rejection-free reference KMC model for a periodic stepped surface.
+
+The KMC model is intentionally an auditable reference backend. ReaxFF and DFT provide chemistry-specific barriers; a faster backend such as kmos can be introduced only after this reference model is validated.
+
+## Scientific basis
+
+The model incorporates the graphite-buffered SiC vapor species `Si`, `Si2C`, and `SiC2`, C-face 4H polytype competition, BCF terrace buildup, and the vicinal step-sink mechanism reported in:
+
+> P. Su, X. Chen, W. Ai, “Sub-monolayer nucleation dynamics and modified scaling behavior on 3C-SiC(0001) vicinal surfaces: A lattice kinetic Monte Carlo study,” *Vacuum* 255 (2027) 115842.
+
+That paper reports a stepped-surface scaling exponent of `0.365 +/- 0.016`, compared with approximately `0.5` for an ideal flat surface. We use these as validation benchmarks, not hard-coded model constants.
+
+The provisional critical nucleus hypothesis is `i = 2`: dimers are metastable and clusters of three or more atoms are treated as stable until ReaxFF/DFT tests establish the actual value for our 4H-SiC C-face chemistry.
+
+## Quick start
+
+Create an environment and install the package:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e '.[dev]'
+```
+
+Run the full tests:
+
+```bash
+pytest
+```
+
+Run one local CFD-cell KMC ensemble:
+
+```bash
+python scripts/run_vicinal_cell.py \
+  --temperature-K 2500 \
+  --terrace-width-nm 3.595 \
+  --duration-s 1e-8 \
+  --ensemble 4
+```
+
+The output includes mean and standard deviation for stable-cluster density, step-capture probability, diffusion hops, and deposited species counts.
+
+## Repository map
+
+```text
+src/sic_pvt/                 Python model library
+  kmc/vicinal.py             stepped-surface reference KMC
+  kmc/coupling.py            CFD-cell ensemble interface
+  wafer_model.py             reduced wafer-scale model
+configs/                     reproducible model configurations
+data/                        CFD data, barriers, and provenance tables
+dft/                         atomistic geometry and job staging inputs
+reaxff/                     periodic C/Si AMS ReaxFF starting structures
+scripts/                     model and analysis entry points
+tests/                       unit and regression tests
+docs/                        coupling and workflow notes
+```
+
+Generated trajectories, AMS result directories, large figures, and local paper archives are intentionally excluded from the repository. ReaxFF force-field files and structures are included only where needed to reproduce the staged pilot inputs; check licensing and institutional data policy before redistributing them.
+
+## ReaxFF calibration workflow
+
+The ReaxFF pilot uses periodic cells and the C/Si force field staged under `reaxff/csi_growth_pilot_20260923`.
+
+The intended sequence is:
+
+1. Minimize the periodic clean terrace and one-bilayer step structures.
+2. Validate substrate-only 2500 K dynamics.
+3. Deposit Si, Si2C, and SiC2 above the lower bilayer, offset from the step edge.
+4. Extract adsorption, dissociation, diffusion, step-attachment, cluster-lifetime, and stacking events.
+5. Replace the provisional KMC barriers with event-specific ReaxFF/DFT values and uncertainty ranges.
+
+The ReaxFF runs are local chemistry calibration, not wafer-scale growth simulations. The current gun inputs use a global 2500 K thermostat and explicit periodic cells. Charge stability must be checked before treating any trajectory as physical data.
+
+## KMC validation gates
+
+Before coupling KMC predictions to the wafer model, verify:
+
+1. Flat-terrain diffusion and deposition behave sensibly.
+2. Adding periodic steps increases capture and decreases terrace buildup.
+3. Wider terraces increase stable terrace-cluster density.
+4. Flux and temperature sweeps reproduce the expected competition between deposition and diffusion.
+5. The flat-surface exponent approaches the classical benchmark and the stepped-surface exponent is compared with `0.365 +/- 0.016`.
+6. Critical size is measured from cluster lifetimes rather than assumed permanently.
+
+## Status and limitations
+
+The wafer model is a reduced screening model. The vicinal KMC is a reference implementation, not yet a production-scale simulator. Diffusion barriers in the reference configuration are literature priors, and the current 4H C-face step chemistry, polytype-specific nucleation barriers, and Ce effects still require atomistic calibration.
+
+Ce is deliberately deferred until the clean C/Si workflow is validated. Later Ce extensions will modify adsorption, step binding, diffusion, cluster stability, and site blocking using the same CFD-to-KMC interface.
+
+## Reproducibility
+
+All internal units are SI unless a field explicitly declares otherwise. Every production parameter should carry a source, applicability note, uncertainty, and calibration status in `data/parameter_registry.yaml` or the relevant barrier table.

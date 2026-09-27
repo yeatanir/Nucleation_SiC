@@ -1,0 +1,56 @@
+meta:
+  status: screenshot_transcription_unverified
+  warning: Verify all stages against the original furnace recipe export before publication-quality modeling.
+  main_ramp_fit:
+    form: P_Torr = 567.8876 * exp(-t_min / 25.4301)
+    R2_log: 0.999249
+
+main_nucleation_control_ramp:
+  temperature_C_approx: 2046
+  points:
+    - {t_min: 0,   pressure_Torr: 600}
+    - {t_min: 36,  pressure_Torr: 125}
+    - {t_min: 72,  pressure_Torr: 35}
+    - {t_min: 108, pressure_Torr: 8}
+    - {t_min: 144, pressure_Torr: 2}
+  notes:
+    - Pressure points are taken from the recipe screenshot discussed in the project conversation.
+    - The 36-minute spacing is the relevant transcribed ramp interval used in the exponential fit.
+    - The temperature is approximately constant near 2046 C across this pressure-ramp block.
+
+context_stages_approximate:
+  - stage: high_pressure_heatup
+    temperature_C_start: 1600
+    temperature_C_end: 2046
+    pressure_Torr_start: 525
+    pressure_Torr_end: 600
+    duration_min_approx: 105
+    confidence: medium
+  - stage: high_temperature_high_pressure_conditioning
+    temperature_C: 2046
+    pressure_Torr: 600
+    duration_min_approx: 45
+    confidence: medium
+  - stage: exponential_like_pumpdown
+    temperature_C: 2046
+    pressure_Torr_start: 600
+    pressure_Torr_end: 2
+    duration_min: 144
+    confidence: high_for_key_pressure_points
+  - stage: stabilization_hold
+    temperature_C: 2046
+    pressure_Torr: 2
+    duration_min_approx: 150
+    confidence: medium
+  - stage: long_growth_1
+    temperature_C_approx: 2056
+    pressure_Torr_approx: 0.4
+    confidence: low_to_medium
+  - stage: long_growth_2
+    temperature_C_approx: 2106
+    pressure_Torr_approx: 0.4
+    confidence: low_to_medium
+  - stage: long_growth_3
+    temperature_C_approx: 2136
+    pressure_Torr_approx: 0.8
+    confidence: low_to_medium

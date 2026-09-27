@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sic-pvt-nucleation"
+version = "0.1.0"
+description = "Reduced and KMC reference models for SiC PVT startup nucleation control."
+requires-python = ">=3.11"
+dependencies = [
+  "numpy",
+  "scipy",
+  "pandas",
+  "pyyaml",
+  "matplotlib",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+kmc = ["numba", "ase", "h5py"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"

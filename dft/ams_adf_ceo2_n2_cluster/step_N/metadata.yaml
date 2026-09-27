@@ -1,0 +1,11 @@
+job_name: step_N
+surface: step
+fragment: N
+description: one activated nitrogen atom; N2 chemistry proxy, not molecular N2
+atoms: 49
+frozen_atoms: 40
+source_cif: dft/SiC.cif
+orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+model: finite H-passivated cluster cut from C-face 4H-SiC
+screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+primary_metric: step_preference_eV from matched terrace/step clusters

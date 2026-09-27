@@ -1,0 +1,4 @@
+case_id,time_s,r_m,phi_rad,x_m,y_m,cell_area_m2,T_seed_K,P_total_Pa,J_Si_mol_m2_s,J_SiC2_mol_m2_s,J_Si2C_mol_m2_s,p_Si_Pa,p_SiC2_Pa,p_Si2C_Pa,u_normal_m_s,u_tangential_m_s,boundary_layer_thickness_m,T_source_nearest_K,source_to_seed_distance_m,notes
+current_ramp_example,0,0.0000,0.0000,0.0000,0.0000,,2319.15,79993,,,,,,,,,,,,"example row only; replace blank fluxes with CFD values"
+current_ramp_example,5520,0.04125,0.0000,0.04125,0.0000,,2319.15,2666,,,,,,,,,,,,"example near 20 Torr transition"
+current_ramp_example,8640,0.0825,0.0000,0.0825,0.0000,,2329.15,266.6,,,,,,,,,,,,"example seed edge at 2 Torr"

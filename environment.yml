@@ -1,0 +1,14 @@
+name: sic-pvt-nucleation
+channels:
+  - conda-forge
+dependencies:
+  - python>=3.11
+  - numpy
+  - scipy
+  - pandas
+  - pyyaml
+  - matplotlib
+  - pytest
+  - numba
+  - ase
+  - h5py

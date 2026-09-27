@@ -1,0 +1,12 @@
+extends: wafer_165mm_reduced.yaml
+flux_modifier:
+  radial_edge_gain: 0.0
+  azimuthal_gain: 0.0
+surface:
+  surface_diffusivity_m2_s: 1.0e-8
+  surface_diffusivity_activation_eV: 0.96
+  surface_diffusivity_reference_temperature_C: 2046.0
+notes:
+  - Uses CFD radial flux data from data/cfd_flux_radial_steady_from_excel.csv.
+  - Uses digitized Delta T(r) profiles from data/seed_temperature_profiles_digitized.csv.
+  - The 0.96 eV surface-diffusion activation is a C-face Si-adatom literature prior, not a calibrated growth parameter.

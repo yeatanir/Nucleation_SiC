@@ -1,0 +1,6 @@
+extends: wafer_165mm_reduced.yaml
+terrace:
+  scenario: ideal_1BL
+  center_multiplier_BL: 1.0
+  edge_multiplier_BL: 1.0
+  azimuthal_multiplier_BL: 0.0

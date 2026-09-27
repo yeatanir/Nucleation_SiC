@@ -1,0 +1,121 @@
+jobs:
+- job_name: terrace_clean
+  surface: terrace
+  fragment: clean
+  description: bare H-passivated cluster reference
+  atoms: 58
+  frozen_atoms: 50
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/terrace_clean
+- job_name: terrace_O
+  surface: terrace
+  fragment: O
+  description: one adsorbed oxygen atom; CeO2 oxygen-activity proxy
+  atoms: 59
+  frozen_atoms: 50
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/terrace_O
+- job_name: terrace_N
+  surface: terrace
+  fragment: N
+  description: one activated nitrogen atom; N2 chemistry proxy, not molecular N2
+  atoms: 59
+  frozen_atoms: 50
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/terrace_N
+- job_name: terrace_CeO2
+  surface: terrace
+  fragment: CeO2
+  description: CeO2-like surface fragment
+  atoms: 61
+  frozen_atoms: 50
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/terrace_CeO2
+- job_name: terrace_CeO2_N
+  surface: terrace
+  fragment: CeO2_N
+  description: CeO2-like fragment with nearby activated nitrogen
+  atoms: 62
+  frozen_atoms: 50
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/terrace_CeO2_N
+- job_name: step_clean
+  surface: step
+  fragment: clean
+  description: bare H-passivated cluster reference
+  atoms: 48
+  frozen_atoms: 40
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/step_clean
+- job_name: step_O
+  surface: step
+  fragment: O
+  description: one adsorbed oxygen atom; CeO2 oxygen-activity proxy
+  atoms: 49
+  frozen_atoms: 40
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/step_O
+- job_name: step_N
+  surface: step
+  fragment: N
+  description: one activated nitrogen atom; N2 chemistry proxy, not molecular N2
+  atoms: 49
+  frozen_atoms: 40
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/step_N
+- job_name: step_CeO2
+  surface: step
+  fragment: CeO2
+  description: CeO2-like surface fragment
+  atoms: 51
+  frozen_atoms: 40
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/step_CeO2
+- job_name: step_CeO2_N
+  surface: step
+  fragment: CeO2_N
+  description: CeO2-like fragment with nearby activated nitrogen
+  atoms: 52
+  frozen_atoms: 40
+  source_cif: dft/SiC.cif
+  orthogonal_transform: A=a1, B=a1+2*a2, C=c; determinant=2
+  model: finite H-passivated cluster cut from C-face 4H-SiC
+  screening_level: AMS ADF PBE/DZP/ZORA scalar, constrained GeometryOptimization
+  primary_metric: step_preference_eV from matched terrace/step clusters
+  path: dft/ams_adf_ceo2_n2_cluster/step_CeO2_N

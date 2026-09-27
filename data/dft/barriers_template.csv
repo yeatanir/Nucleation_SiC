@@ -1,0 +1,5 @@
+species,face,polytype,reconstruction,event,initial_site,final_site,step_orientation,Ea_eV,prefactor_s-1,method,source,status,uncertainty_eV,notes
+Si,C-face,4H,bare,terrace_migration,prior_site,prior_site,,0.96,1.0e13,DFT literature,Role of structure of C-terminated 4H-SiC(000-1) surface in growth of graphene layers,DFT-literature-prior,,Graphitization context; sanity-check prior only.
+Si,Si-face,4H,bare,terrace_migration,prior_site,prior_site,,0.40,1.0e13,DFT literature,same C/Si adatom DFT study,DFT-literature-prior,,Cross-face prior only.
+C,Si-face,4H,bare,terrace_migration,prior_site,prior_site,,1.13,1.0e13,DFT literature,same C/Si adatom DFT study,DFT-literature-prior,,Cross-face prior only.
+C,C-face,4H,bare,reactive_uncertain,,,,,DFT literature,same C/Si adatom DFT study,reactive-uncertain,,Do not use the large C-face energy contrast as a normal hop barrier without mechanism review.

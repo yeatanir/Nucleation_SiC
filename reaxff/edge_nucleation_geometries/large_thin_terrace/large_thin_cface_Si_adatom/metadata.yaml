@@ -1,0 +1,18 @@
+source_cif: dft/SiC.cif
+face: cface
+supercell: 48x28x1
+cell_convention: orthogonal A=a1, B=a1+2*a2, C=c
+cell_a_angstrom: 147.6333192
+cell_b_angstrom: 149.1632390175864
+cell_c_angstrom: 49.440042033770105
+vacuum_a: 30.0
+note: Unrelaxed starting slab; minimize/anneal before extracting kinetics.
+case: large_thin_cface_Si_adatom
+morphology: terrace
+adsorbate: Si
+site: center
+description: Single Si adatom on a large thin C-face terrace.
+atom_count: 21505
+slab_atom_count: 21504
+adsorbate_atom_count: 1
+suggested_next_step: Run constrained minimization, short high-T anneal, then production sticking/diffusion/cluster tests.

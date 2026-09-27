@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+AMSHOME="${AMSHOME:-/Applications/AMS2026.105.app/Contents/Resources/amshome}"
+AMSBIN="${AMSBIN:-$AMSHOME/bin}"
+AMSRESOURCES="${AMSRESOURCES:-$AMSHOME/atomicdata}"
+SCM_TMPDIR="${SCM_TMPDIR:-/private/tmp}"
+export AMSHOME AMSBIN AMSRESOURCES SCM_TMPDIR
+
+AMS_JOBNAME=terrace_clean "$AMSBIN/ams" --delete-old-results <<'eor' > terrace_clean.log 2>&1
+Task GeometryOptimization
+
+GeometryOptimization
+  MaxIterations 250
+  Convergence
+    Gradients 3.0e-2
+  End
+End
+
+System
+  Atoms
+    Si     7.20934686    12.72192814     7.73060445
+    Si     7.20934687    10.94617529    10.24773836
+    C      7.20934686    12.72192814     9.62428267
+    C      7.20934687    10.94617529     7.10000000
+    C      7.20934687    10.94617529    12.13532324
+    Si    10.28504101     7.39466961     7.73060445
+    C     10.28504101     7.39466961     9.62428267
+    Si     8.74719393    10.05829887     7.73060445
+    Si     8.74719395     8.28254602    10.24773836
+    C      8.74719393    10.05829887     9.62428267
+    C      8.74719395     8.28254602     7.10000000
+    C      8.74719395     8.28254602    12.13532324
+    Si    10.28504101    12.72192814     7.73060445
+    Si    10.28504102    10.94617529    10.24773836
+    C     10.28504101    12.72192814     9.62428267
+    C     10.28504102    10.94617529     7.10000000
+    C     10.28504102    10.94617529    12.13532324
+    Si     8.74719395    13.60980456    10.24773836
+    C      8.74719395    13.60980456     7.10000000
+    C      8.74719395    13.60980456    12.13532324
+    Si    11.82288808    10.05829887     7.73060445
+    Si    11.82288810     8.28254602    10.24773836
+    C     11.82288808    10.05829887     9.62428267
+    C     11.82288810     8.28254602     7.10000000
+    C     11.82288810     8.28254602    12.13532324
+    Si    13.36073516    12.72192814     7.73060445
+    Si    13.36073517    10.94617529    10.24773836
+    C     13.36073516    12.72192814     9.62428267
+    C     13.36073517    10.94617529     7.10000000
+    C     13.36073517    10.94617529    12.13532324
+    Si    11.82288810    13.60980456    10.24773836
+    C     11.82288810    13.60980456     7.10000000
+    C     11.82288810    13.60980456    12.13532324
+    H      6.00152755    13.41926294     7.23533008
+    H      6.00000000    10.24795856     9.75745932
+    H      6.31050797    13.24087302     9.98867926
+    H      6.31164333    10.42788592     7.46810932
+    H      7.20934687    10.94617529     6.00000000
+    H     10.28504102     6.00000000     7.23533009
+    H     10.28504102     6.35677986     9.98867925
+    H      7.53784708     7.58432929     9.75745932
+    H      7.84949040     7.76425665     7.46810932
+    H      8.74719395     8.28254602     6.00000000
+    H     10.28504102    10.94617529     6.00000000
+    H      8.74719394    15.00623804     9.75745932
+    H      8.74719394    14.64638332     7.46810932
+    H      8.74719395    13.60980456     6.00000000
+    H     13.03223496     7.58432928     9.75745932
+    H     12.72059164     7.76425664     7.46810932
+    H     11.82288810     8.28254602     6.00000000
+    H     14.56855447    13.41926294     7.23533009
+    H     14.57008204    10.24795855     9.75745932
+    H     14.25957405    13.24087301     9.98867925
+    H     13.36073517    10.94617529     6.00000000
+    H     14.25843871    10.42788591     7.46810932
+    H     11.82288809    15.00623804     9.75745932
+    H     11.82288809    14.64638332     7.46810932
+    H     11.82288810    13.60980456     6.00000000
+  End
+  Charge 0
+End
+
+Constraints
+  Coordinate 1 x 7.20934686
+  Coordinate 1 y 12.72192814
+  Coordinate 1 z 7.73060445
+  Coordinate 2 x 7.20934687
+  Coordinate 2 y 10.94617529
+  Coordinate 2 z 10.24773836
+  Coordinate 3 x 7.20934686
+  Coordinate 3 y 12.72192814
+  Coordinate 3 z 9.62428267
+  Coordinate 4 x 7.20934687
+  Coordinate 4 y 10.94617529
+  Coordinate 4 z 7.10000000
+  Coordinate 5 x 7.20934687
+  Coordinate 5 y 10.94617529
+  Coordinate 5 z 12.13532324
+  Coordinate 6 x 10.28504101
+  Coordinate 6 y 7.39466961
+  Coordinate 6 z 7.73060445
+  Coordinate 7 x 10.28504101
+  Coordinate 7 y 7.39466961
+  Coordinate 7 z 9.62428267
+  Coordinate 9 x 8.74719395
+  Coordinate 9 y 8.28254602
+  Coordinate 9 z 10.24773836
+  Coordinate 11 x 8.74719395
+  Coordinate 11 y 8.28254602
+  Coordinate 11 z 7.10000000
+  Coordinate 12 x 8.74719395
+  Coordinate 12 y 8.28254602
+  Coordinate 12 z 12.13532324
+  Coordinate 16 x 10.28504102
+  Coordinate 16 y 10.94617529
+  Coordinate 16 z 7.10000000
+  Coordinate 18 x 8.74719395
+  Coordinate 18 y 13.60980456
+  Coordinate 18 z 10.24773836
+  Coordinate 19 x 8.74719395
+  Coordinate 19 y 13.60980456
+  Coordinate 19 z 7.10000000
+  Coordinate 20 x 8.74719395
+  Coordinate 20 y 13.60980456
+  Coordinate 20 z 12.13532324
+  Coordinate 22 x 11.82288810
+  Coordinate 22 y 8.28254602
+  Coordinate 22 z 10.24773836
+  Coordinate 24 x 11.82288810
+  Coordinate 24 y 8.28254602
+  Coordinate 24 z 7.10000000
+  Coordinate 25 x 11.82288810
+  Coordinate 25 y 8.28254602
+  Coordinate 25 z 12.13532324
+  Coordinate 26 x 13.36073516
+  Coordinate 26 y 12.72192814
+  Coordinate 26 z 7.73060445
+  Coordinate 27 x 13.36073517
+  Coordinate 27 y 10.94617529
+  Coordinate 27 z 10.24773836
+  Coordinate 28 x 13.36073516
+  Coordinate 28 y 12.72192814
+  Coordinate 28 z 9.62428267
+  Coordinate 29 x 13.36073517
+  Coordinate 29 y 10.94617529
+  Coordinate 29 z 7.10000000
+  Coordinate 30 x 13.36073517
+  Coordinate 30 y 10.94617529
+  Coordinate 30 z 12.13532324
+  Coordinate 31 x 11.82288810
+  Coordinate 31 y 13.60980456
+  Coordinate 31 z 10.24773836
+  Coordinate 32 x 11.82288810
+  Coordinate 32 y 13.60980456
+  Coordinate 32 z 7.10000000
+  Coordinate 33 x 11.82288810
+  Coordinate 33 y 13.60980456
+  Coordinate 33 z 12.13532324
+  Coordinate 34 x 6.00152755
+  Coordinate 34 y 13.41926294
+  Coordinate 34 z 7.23533008
+  Coordinate 35 x 6.00000000
+  Coordinate 35 y 10.24795856
+  Coordinate 35 z 9.75745932
+  Coordinate 36 x 6.31050797
+  Coordinate 36 y 13.24087302
+  Coordinate 36 z 9.98867926
+  Coordinate 37 x 6.31164333
+  Coordinate 37 y 10.42788592
+  Coordinate 37 z 7.46810932
+  Coordinate 38 x 7.20934687
+  Coordinate 38 y 10.94617529
+  Coordinate 38 z 6.00000000
+  Coordinate 39 x 10.28504102
+  Coordinate 39 y 6.00000000
+  Coordinate 39 z 7.23533009
+  Coordinate 40 x 10.28504102
+  Coordinate 40 y 6.35677986
+  Coordinate 40 z 9.98867925
+  Coordinate 41 x 7.53784708
+  Coordinate 41 y 7.58432929
+  Coordinate 41 z 9.75745932
+  Coordinate 42 x 7.84949040
+  Coordinate 42 y 7.76425665
+  Coordinate 42 z 7.46810932
+  Coordinate 43 x 8.74719395
+  Coordinate 43 y 8.28254602
+  Coordinate 43 z 6.00000000
+  Coordinate 44 x 10.28504102
+  Coordinate 44 y 10.94617529
+  Coordinate 44 z 6.00000000
+  Coordinate 45 x 8.74719394
+  Coordinate 45 y 15.00623804
+  Coordinate 45 z 9.75745932
+  Coordinate 46 x 8.74719394
+  Coordinate 46 y 14.64638332
+  Coordinate 46 z 7.46810932
+  Coordinate 47 x 8.74719395
+  Coordinate 47 y 13.60980456
+  Coordinate 47 z 6.00000000
+  Coordinate 48 x 13.03223496
+  Coordinate 48 y 7.58432928
+  Coordinate 48 z 9.75745932
+  Coordinate 49 x 12.72059164
+  Coordinate 49 y 7.76425664
+  Coordinate 49 z 7.46810932
+  Coordinate 50 x 11.82288810
+  Coordinate 50 y 8.28254602
+  Coordinate 50 z 6.00000000
+  Coordinate 51 x 14.56855447
+  Coordinate 51 y 13.41926294
+  Coordinate 51 z 7.23533009
+  Coordinate 52 x 14.57008204
+  Coordinate 52 y 10.24795855
+  Coordinate 52 z 9.75745932
+  Coordinate 53 x 14.25957405
+  Coordinate 53 y 13.24087301
+  Coordinate 53 z 9.98867925
+  Coordinate 54 x 13.36073517
+  Coordinate 54 y 10.94617529
+  Coordinate 54 z 6.00000000
+  Coordinate 55 x 14.25843871
+  Coordinate 55 y 10.42788591
+  Coordinate 55 z 7.46810932
+  Coordinate 56 x 11.82288809
+  Coordinate 56 y 15.00623804
+  Coordinate 56 z 9.75745932
+  Coordinate 57 x 11.82288809
+  Coordinate 57 y 14.64638332
+  Coordinate 57 z 7.46810932
+  Coordinate 58 x 11.82288810
+  Coordinate 58 y 13.60980456
+  Coordinate 58 z 6.00000000
+End
+
+Engine ADF
+  Title terrace_clean rough CeO2/N 4H-SiC C-face cluster screen
+  Basis
+    Type DZP
+    Core Small
+  End
+  XC
+    GGA PBE
+  End
+  Relativity
+    Level Scalar
+    Formalism ZORA
+  End
+  BeckeGrid
+    Quality Normal
+  End
+  SCF
+    Iterations 300
+    Mixing 0.05
+  End
+  Symmetry NOSYM
+EndEngine
+eor

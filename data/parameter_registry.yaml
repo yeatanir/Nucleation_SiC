@@ -1,0 +1,557 @@
+meta:
+  project: sic_pvt_nucleation_model
+  units_policy: SI_internal
+  note: >-
+    Literature values are not automatically transferable across Si-face/C-face,
+    CVD/PVT, reconstruction, temperature, or coverage. Applicability must be checked.
+
+geometry:
+  a_4H:
+    value: 3.073
+    units: angstrom
+    status: paper-derived
+    source: Guo et al., Computational Materials Science 100 (2015) 159-165
+    applicability: 4H-SiC lattice
+  c_4H:
+    value: 10.053
+    units: angstrom
+    status: paper-derived
+    source: Guo et al., Computational Materials Science 100 (2015) 159-165
+    applicability: 4H-SiC lattice
+  bilayer_height_4H:
+    value: 2.51325
+    units: angstrom
+    status: derived
+    source: c_4H / 4
+  nominal_offcut:
+    value: 4.0
+    units: degree
+    status: user-system
+    source: target seed geometry
+  ideal_terrace_1BL_4deg:
+    value: 3.595
+    units: nm
+    status: derived
+    source: bilayer_height_4H / tan(4 deg)
+    note: ideal geometry only; actual AFM terrace distribution can be much wider due to bunching
+  offcut_azimuth:
+    value: null
+    units: crystallographic_direction
+    status: placeholder
+    source: wafer specification needed
+
+recipe_fit:
+  ramp_points_pressure:
+    value: [600, 125, 35, 8, 2]
+    units: Torr
+    status: screenshot-transcription
+    source: supplied furnace recipe screenshot
+  ramp_points_time:
+    value: [0, 36, 72, 108, 144]
+    units: min
+    status: screenshot-transcription
+    source: supplied furnace recipe screenshot
+  exponential_prefactor:
+    value: 567.8876
+    units: Torr
+    status: fit
+    source: log-linear fit to ramp points
+  exponential_tau:
+    value: 25.4301
+    units: min
+    status: fit
+    source: log-linear fit to ramp points
+  exponential_R2_log:
+    value: 0.999249
+    units: dimensionless
+    status: fit
+    source: log-linear fit to ramp points
+
+composition_relaxation_tairov:
+  D_C:
+    value: 4.0e-12
+    units: cm2/s
+    status: paper-derived
+    source: Tairov & Tsvetkov 1983 review, near-interface composition-relaxation analysis
+    applicability: composition/self-diffusion-like relaxation near growth front; NOT terrace adatom diffusion
+  D_Si:
+    value: 1.5e-12
+    units: cm2/s
+    status: paper-derived
+    source: Tairov & Tsvetkov 1983 review, near-interface composition-relaxation analysis
+    applicability: composition/self-diffusion-like relaxation near growth front; NOT terrace adatom diffusion
+  delta:
+    value: 10.0
+    units: angstrom
+    status: paper-assumption
+    source: Tairov & Tsvetkov 1983 review
+    applicability: approximate diffusion boundary-layer / growth-step scale
+  V_D_C:
+    value: 1.44
+    units: mm/h
+    status: derived
+    source: D_C / delta
+  V_D_Si:
+    value: 0.54
+    units: mm/h
+    status: derived
+    source: D_Si / delta
+  adsorbed_ratio_Si_over_C:
+    value: 1.2
+    units: dimensionless
+    status: paper-derived
+    source: Tairov & Tsvetkov 1983 review
+    applicability: historical analyzed conditions only; calibration datum, not universal optimum
+
+mass_transfer_tairov:
+  principal_species:
+    value: [Si, Si2C, SiC2]
+    units: categorical
+    status: paper-derived
+    source: Tairov & Tsvetkov
+  diffusion_regime_pressure_scaling:
+    value: inverse
+    units: J_proportional_to_1_over_P_Ar
+    status: paper-derived
+    source: Tairov & Tsvetkov 1983 review
+  historical_initial_Ar_pressure:
+    value: 100
+    units: Torr
+    status: paper-derived
+    source: Tairov & Tsvetkov 1981
+  historical_pressure_tau:
+    value: 7
+    units: min
+    status: paper-derived
+    source: Tairov & Tsvetkov 1981
+  historical_initial_growth_rate:
+    value: [5, 10]
+    units: micrometer/h
+    status: paper-derived
+    source: Tairov & Tsvetkov 1981
+  historical_high_growth_rate:
+    value: 2
+    units: mm/h
+    status: paper-derived
+    source: Tairov & Tsvetkov 1981
+  axial_temperature_gradient:
+    value: [30, 40]
+    units: degC/cm
+    status: paper-derived
+    source: Tairov & Tsvetkov 1981
+  source_grain_small:
+    value: 0.06
+    units: mm
+    status: paper-derived
+    source: Tairov & Tsvetkov 1983 review
+  source_grain_large:
+    value: [2, 3]
+    units: mm
+    status: paper-derived
+    source: Tairov & Tsvetkov 1983 review
+  vapor_SiC_ratio_small_grain:
+    value: 4.0
+    units: dimensionless
+    status: paper-derived
+    source: Tairov & Tsvetkov 1983 review
+  vapor_SiC_ratio_large_grain:
+    value: 1.3
+    units: dimensionless
+    status: paper-derived
+    source: Tairov & Tsvetkov 1983 review
+
+source_thermodynamics_vallejos_2026:
+  reference_state:
+    value: SiC(s)+C(graphite)
+    units: categorical
+    status: paper-derived
+    source: Vallejos-Burgos, Yost & Abrahamson, Journal of Crystal Growth 694 (2026) 128763
+    applicability: sublimating PVT SiC source after preferential Si loss leaves graphite-buffered carbon activity
+    notes: Condensed activities a_SiC=1 and a_C=1 make source vapor composition temperature-determined in the equilibrium model.
+  dominant_species:
+    value: [Si, SiC2, Si2C]
+    units: categorical
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026
+    applicability: three species account for about 98.1 percent of source vapor at 2473 K
+  table_temperature:
+    value: [1500, 1800, 2000, 2200, 2473, 2600, 2800, 3000]
+    units: K
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Table 2
+  table_total_pressure:
+    value: [9.0e-6, 8.98e-3, 0.290, 5.18, 136.2, 513, 3396, 18290]
+    units: Pa
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Table 2
+  table_mole_fraction_Si_percent:
+    value: [99.6, 97.4, 93.1, 85.6, 70.7, 62.8, 50.8, 40.1]
+    units: percent
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Table 2
+  table_mole_fraction_SiC2_percent:
+    value: [0.2, 1.4, 3.9, 8.2, 17.0, 21.5, 28.3, 33.9]
+    units: percent
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Table 2
+  table_mole_fraction_Si2C_percent:
+    value: [0.2, 1.2, 2.9, 5.6, 10.5, 12.7, 15.7, 17.9]
+    units: percent
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Table 2
+  table_Si_over_C_atomic:
+    value: [190, 24.9, 9.56, 4.67, 2.42, 1.96, 1.55, 1.34]
+    units: dimensionless
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Table 2
+  pressure_2473K_Si:
+    value: 96.24
+    units: Pa
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Table 1
+  pressure_2473K_SiC2:
+    value: 23.08
+    units: Pa
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Table 1
+  pressure_2473K_Si2C:
+    value: 14.25
+    units: Pa
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Table 1
+  carbon_carried_by_SiC2:
+    value: 73
+    units: percent
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Section 4.4
+    applicability: vapor-phase carbon budget near 2473 K
+  carbon_carried_by_Si2C:
+    value: 22
+    units: percent
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Section 4.4
+    applicability: vapor-phase carbon budget near 2473 K
+  diffusive_transport_upper_pressure:
+    value: 20
+    units: Torr
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, thermodynamic-model discussion citing PVT transport literature
+    applicability: below this approximate pressure, source-to-seed transport is described as predominantly diffusive with D_i-Ar proportional to 1/P_total
+    notes: Above roughly 20 Torr, convective transport becomes relevant; do not extrapolate inverse-pressure diffusion across the whole 600-to-2 Torr recipe.
+  porous_graphite_example_pressure:
+    value: 15
+    units: Torr
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Fig. 6 caption
+  porous_graphite_example_growth_rate:
+    value: 0.21
+    units: mm/h
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Fig. 6 caption
+  porous_graphite_example_source_temperature:
+    value: 2250
+    units: degC
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Fig. 6 caption
+  porous_graphite_example_gradient:
+    value: 100
+    units: degC
+    status: paper-derived
+    source: Vallejos-Burgos et al. 2026, Fig. 6 caption
+
+polytype_nucleation_tairov:
+  DeltaGstar_6H_over_3C:
+    value: 2.0
+    units: dimensionless
+    status: paper-derived
+    source: Tairov & Tsvetkov 1981
+    applicability: historical critical-nucleus treatment; use as calibration constraint, not universal identity
+
+polytype_thermodynamics_targets:
+  shiramomo_2014_doped_impurities_2d_nucleation:
+    value: Study of the effect of doped impurities on polytype stability during PVT growth of SiC using 2D nucleation theory
+    units: categorical
+    status: paper-derived
+    source: Shiramomo et al., Journal of Crystal Growth 385 (2014) 95-99, DOI 10.1016/j.jcrysgro.2013.03.036
+    applicability: dopant-focused 4H/6H C-face and Si-face PVT 2D nucleation theory; use equations and qualitative face/dopant trends, not as complete no-dopant calibration
+  shiramomo_2014_pressure_range:
+    value: [1, 10]
+    units: Torr
+    status: paper-derived
+    source: Shiramomo et al. 2014
+    applicability: furnace pressure range for their PVT 2D-nucleation calculations
+  shiramomo_2014_temperature_range:
+    value: [2250, 2370]
+    units: K
+    status: paper-derived
+    source: Shiramomo et al. 2014
+    applicability: growth-temperature range for their PVT 2D-nucleation calculations
+  shiramomo_2014_seff_definition:
+    value: S_eff=(p_Si2C+2*p_SiC2)/(p0_Si2C+2*p0_SiC2)
+    units: categorical
+    status: paper-derived
+    source: Shiramomo et al. 2014, Eq. 3
+    applicability: carbon-carrier effective supersaturation used for 2D nucleation thermodynamics
+  shiramomo_2014_cface_nitrogen_result:
+    value: nitrogen-doped 4H favored over 6H on C-face seeds
+    units: categorical
+    status: paper-derived
+    source: Shiramomo et al. 2014
+    applicability: doped PVT trend; supports polarity-sensitive polytype map
+  shiramomo_2014_cface_4h_seed_nondoped_result:
+    value: non-doped 4H favorable on C-face 4H seed from 1 to 10 Torr
+    units: categorical
+    status: paper-derived
+    source: Shiramomo et al. 2014
+    applicability: qualitative C-face 4H stability trend; absolute no-dopant parameters still require Shiramomo 2012/Kakimoto 2011
+  shiramomo_2012_2d_nucleation:
+    value: Thermodynamical analysis of polytype stability during PVT growth of SiC using 2D nucleation theory
+    units: categorical
+    status: paper-derived
+    source: Shiramomo et al., Journal of Crystal Growth 352 (2012) 177-180, DOI 10.1016/j.jcrysgro.2012.01.023
+    applicability: high-priority source for C-face 4H/6H 2D nucleation thermodynamics
+  kakimoto_2011_polytype_pvt:
+    value: Thermodynamic analysis of SiC polytype growth by physical vapor transport method
+    units: categorical
+    status: paper-derived
+    source: Kakimoto et al., Journal of Crystal Growth 324 (2011) 78-81, DOI 10.1016/j.jcrysgro.2011.03.059
+    applicability: high-priority source for PVT polytype thermodynamic map
+  shiramomo_2012_pressure_range:
+    value: [1, 10]
+    units: Torr
+    status: paper-derived
+    source: Shiramomo et al. 2012
+    applicability: PVT pressure range used in their 4H/6H polytype-stability calculations
+  shiramomo_2012_temperature_range:
+    value: [2250, 2370]
+    units: K
+    status: paper-derived
+    source: Shiramomo et al. 2012
+    applicability: seed/growth-temperature range used in their PVT calculations
+  shiramomo_2012_seff_definition:
+    value: S_eff=(p_Si2C+2*p_SiC2)/(p0_Si2C+2*p0_SiC2)
+    units: categorical
+    status: paper-derived
+    source: Shiramomo et al. 2012, Eq. 3
+    applicability: carbon-carrier effective supersaturation for PVT 2D nucleation
+  shiramomo_2012_cface_surface_energy_difference_4H_minus_6H:
+    value: -0.0092
+    units: J/m2
+    status: paper-derived
+    source: Shiramomo et al. 2012 discussion of Fig. 4
+    applicability: C-face surface-energy contribution; negative value stabilizes 4H relative to 6H in their model
+  shiramomo_2012_siface_surface_energy_difference_4H_minus_6H:
+    value: 0.061
+    units: J/m2
+    status: paper-derived
+    source: Shiramomo et al. 2012 discussion of Fig. 4
+    applicability: Si-face surface-energy contribution; positive value destabilizes 4H relative to 6H in their model
+  shiramomo_2012_cface_result:
+    value: 4H more stable than 6H on C-face, with possible 4H-to-6H transition or mixing at higher supersaturation, higher seed temperature, and lower furnace pressure
+    units: categorical
+    status: paper-derived
+    source: Shiramomo et al. 2012
+    applicability: qualitative and semi-quantitative C-face PVT polytype guardrail
+  kakimoto_2011_seed_diameter:
+    value: 50
+    units: mm
+    status: paper-derived
+    source: Kakimoto et al. 2011
+    applicability: model furnace seed diameter; not directly 165 mm
+  kakimoto_2011_source_center_temperature:
+    value: 2329
+    units: K
+    status: paper-derived
+    source: Kakimoto et al. 2011
+    applicability: their global model condition
+  kakimoto_2011_seed_center_temperature:
+    value: 2270
+    units: K
+    status: paper-derived
+    source: Kakimoto et al. 2011
+    applicability: their global model condition
+  kakimoto_2011_pressure_example:
+    value: 1
+    units: Torr
+    status: paper-derived
+    source: Kakimoto et al. 2011
+    applicability: example furnace pressure for their global model figures
+  kakimoto_2011_polytype_ranking:
+    value: 4H more stable than 15R, 6H, and 3C in their PVT calculation
+    units: categorical
+    status: paper-derived
+    source: Kakimoto et al. 2011
+    applicability: qualitative PVT polytype ranking under their modeled conditions
+  kakimoto_2011_low_pressure_warning:
+    value: 4H-6H free-energy difference decreases as total furnace pressure decreases; low pressure increases probability of 4H/6H mixing
+    units: categorical
+    status: paper-derived
+    source: Kakimoto et al. 2011
+    applicability: recipe comparison guardrail; low-pressure exposure is not automatically good
+  kakimoto_nakano_2025_tssg_2d_nucleation:
+    value: Thermodynamical analysis of polytype stability during top-seeded solution growth of SiC using 2D nucleation theory
+    units: categorical
+    status: related-literature
+    source: Kakimoto & Nakano, Journal of Crystal Growth 670 (2025) 128332, DOI 10.1016/j.jcrysgro.2025.128332
+    applicability: TSSG 3C/4H 2D nucleation theory; do not use as PVT C-face reactor calibration
+
+surface_kinetics_literature_priors:
+  attempt_frequency:
+    value: 1.0e13
+    units: 1/s
+    status: paper-derived-prior
+    source: Ai et al., Journal of Crystal Growth 654 (2025) 128075
+    applicability: KMC attempt-frequency prior
+  Si_diffusion_Cface_bare:
+    value: 0.96
+    units: eV
+    status: DFT-literature-prior
+    source: Role of structure of C-terminated 4H-SiC(000-1) surface in growth of graphene layers; arXiv:1109.6916
+    applicability: bare C-face graphitization context; use as prior/sanity check, not final growth barrier
+    uncertainty_eV: null
+  Si_diffusion_Siface_bare:
+    value: 0.40
+    units: eV
+    status: DFT-literature-prior
+    source: same C/Si adatom DFT study
+    applicability: Si-face cross-check only
+  C_diffusion_Siface_bare:
+    value: 1.13
+    units: eV
+    status: DFT-literature-prior
+    source: same C/Si adatom DFT study
+    applicability: Si-face cross-check only
+  C_diffusion_Cface_bare:
+    value: null
+    units: eV
+    status: reactive-uncertain
+    source: same C/Si adatom DFT study
+    applicability: C-face literature indicates strong localization / sp2 reconstruction; do not represent by a guessed hop barrier
+  Si_ES_Cface:
+    value: null
+    units: eV
+    status: placeholder
+    source: literature search or new DFT required
+  C_ES_Cface:
+    value: null
+    units: eV
+    status: placeholder
+    source: literature search or new DFT required
+  Si_step_attachment_Cface:
+    value: null
+    units: eV
+    status: placeholder
+    source: literature search or new DFT required
+  C_step_attachment_Cface:
+    value: null
+    units: eV
+    status: placeholder
+    source: literature search or new DFT required
+  Si_step_edge_diffusion_Cface:
+    value: null
+    units: eV
+    status: placeholder
+    source: literature search or new DFT required
+  C_step_edge_diffusion_Cface:
+    value: null
+    units: eV
+    status: placeholder
+    source: literature search or new DFT required
+
+kmc_literature:
+  Guo_ACRSIA:
+    value: [2.0e15, 3.3e15]
+    units: SiC_units_per_s_per_mm2
+    status: paper-derived
+    source: Guo et al. 2015
+    applicability: experimental PVT crystallization-rate scale used by their dimer KMC
+  Ai_temperature_range:
+    value: [1500, 2100]
+    units: K
+    status: paper-derived
+    source: Ai et al. 2025
+  Ai_flux_example:
+    value: 0.01
+    units: bilayer/s
+    status: paper-derived
+    source: Ai et al. 2025
+  Ai_C_over_Si_examples:
+    value: [0.8, 0.9, 1.1, 1.2]
+    units: dimensionless
+    status: paper-derived
+    source: Ai et al. 2025
+    applicability: morphology sensitivity examples, not PVT-C-face optimum
+  Guo_step_effect_6H_fraction_with_steps:
+    value: 17.2
+    units: percent
+    status: paper-derived
+    source: Guo et al. 2015, step-growth comparison at diffusion/deposition ratio 10
+    applicability: dimer KMC qualitative benchmark; separate Si/C not represented
+  Guo_step_effect_6H_fraction_without_steps:
+    value: 29.7
+    units: percent
+    status: paper-derived
+    source: Guo et al. 2015, step-growth comparison at diffusion/deposition ratio 10
+    applicability: dimer KMC qualitative benchmark; confirms steps suppress competing 6H fraction
+  Guo_simulation_box_sites:
+    value: 20000
+    units: dimensionless
+    status: paper-derived
+    source: Guo et al. 2015
+    applicability: local KMC scale reference, not wafer scale
+  Ai_diffusion_influence_sites:
+    value: 73
+    units: dimensionless
+    status: paper-derived
+    source: Ai et al. 2025
+    applicability: local event-update optimization idea for separate-Si/C KMC
+  Ai_deposition_flux_example:
+    value: 0.01
+    units: bilayer/s
+    status: paper-derived
+    source: Ai et al. 2025
+    applicability: epitaxial sub-monolayer morphology example, not PVT absolute flux
+
+edge_nucleation_yang2022:
+  example_T:
+    value: 2700
+    units: K
+    status: paper-derived
+    source: Yang et al. 2022
+  example_p:
+    value: 400
+    units: Pa
+    status: paper-derived
+    source: Yang et al. 2022
+  preferred_site_alpha_star:
+    value: 1.43
+    units: dimensionless
+    status: paper-derived
+    source: Yang et al. 2022
+    applicability: their interfacial-energy assumptions
+  approximate_coherent_window:
+    value: [1.43, 1.50]
+    units: dimensionless
+    status: paper-derived
+    source: Yang et al. 2022
+    applicability: their assumed interfacial-energy regime; not universal
+
+unknown_experimental_inputs:
+  seed_temperature_calibration:
+    value: null
+    status: placeholder
+  source_temperature_calibration:
+    value: null
+    status: placeholder
+  source_seed_distance:
+    value: null
+    status: placeholder
+  source_grain_distribution_actual:
+    value: null
+    status: placeholder
+  post_conditioning_AFM_terrace_distribution:
+    value: null
+    status: placeholder
+  measured_growth_rate_current_recipe:
+    value: null
+    status: placeholder

@@ -1,0 +1,6 @@
+"""Physical constants in SI units."""
+
+K_B = 1.380649e-23
+K_B_EV = 8.617333262145e-5
+E_CHARGE = 1.602176634e-19
+AVOGADRO = 6.02214076e23

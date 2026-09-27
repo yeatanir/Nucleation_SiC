@@ -1,0 +1,16 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+build/
+dist/
+*.egg-info/
+/outputs/*
+!/outputs/.gitkeep
+!/outputs/sprint1_report.md
+!/outputs/sprint2_update_report.md
+!/outputs/**/.gitkeep
+/notebooks/.ipynb_checkpoints/
