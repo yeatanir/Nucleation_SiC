@@ -121,16 +121,17 @@ def substrate_system_block(
     return "\n".join(lines)
 
 
-def insertion_site(campaign: Path, substrate: str) -> tuple[float, float, float]:
+def insertion_site(campaign: Path, substrate: str, initial_height_a: float = 5.0) -> tuple[float, float, float]:
     result_xyz = campaign / "02_minimization" / substrate / f"{substrate}_min.results" / "output.xyz"
     source_xyz = campaign / "00_inputs" / substrate / "structure.xyz"
-    _, minimized = read_xyz(result_xyz)
+    geometry_path = result_xyz if result_xyz.exists() else source_xyz
+    _, minimized = read_xyz(geometry_path)
     top_z = float(np.max(minimized[:, 2]))
     if substrate == "terrace_cface_clean":
         structure = parse_extended_xyz(source_xyz)
         x = structure.lattice[0] / 2.0
         y = structure.lattice[1] / 2.0
-        z = top_z + 8.0
+        z = top_z + initial_height_a
     else:
         # Impact the lower bilayer 3-4 atomic spacings away from the edge.
         # The offset is taken from the source geometry and transferred to the
@@ -143,7 +144,7 @@ def insertion_site(campaign: Path, substrate: str) -> tuple[float, float, float]
         lower_surface = minimized[(lateral < 2.0) & (minimized[:, 2] < minimized[-1, 2] - 1.0)]
         if len(lower_surface) == 0:
             raise ValueError("Could not identify lower-bilayer surface near step impact site")
-        z = float(np.max(lower_surface[:, 2]) + 5.0)
+        z = float(np.max(lower_surface[:, 2]) + initial_height_a)
     return x, y, z
 
 
@@ -156,9 +157,31 @@ def gun_script(
     coords: tuple[float, float, float],
     forcefield_rel: str,
     temperature: int = 2500,
+    speed_a_fs: float = PROJECTILE_SPEED_A_FS,
+    min_distance_a: float = 3.0,
+    initial_height_a: float = 5.0,
+    charge_mode: str = "slab_neutral",
+    nsteps: int = 100000,
 ) -> str:
     mol_block = projectile_block(MOLECULES[projectile], system_name)
     x, y, z = coords
+    if charge_mode == "slab_neutral":
+        charge_block = """  Charges
+    Solver Direct
+    Constraint Region=slab Charge=0.0
+    Converge
+      Charge 1.0e-6
+    End
+  End"""
+    elif charge_mode == "unconstrained":
+        charge_block = """  Charges
+    Solver Direct
+    Converge
+      Charge 1.0e-6
+    End
+  End"""
+    else:
+        raise ValueError(f"unsupported charge mode: {charge_mode}")
     return f"""#!/bin/bash
 set -euo pipefail
 export NSCM="${{NSCM:-1}}"
@@ -168,7 +191,7 @@ export AMSHOME="${{AMSHOME:-/Applications/AMS2026.105.app/Contents/Resources/ams
 export AMSBIN="${{AMSBIN:-$AMSHOME/bin}}"
 export AMSRESOURCES="${{AMSRESOURCES:-$AMSHOME/atomicdata}}"
 export SCM_TMPDIR="${{SCM_TMPDIR:-/private/tmp}}"
-export AMS_JOBNAME={substrate}_{projectile}_gun_{temperature}K
+export AMS_JOBNAME={substrate}_{projectile}_gun_{temperature}K_{charge_mode}_{speed_a_fs:.4f}_{initial_height_a:.1f}
 "$AMSBIN/ams" --delete-old-results <<'EOF' > gun.log 2>&1
 Task MolecularDynamics
 UseSymmetry False
@@ -178,7 +201,7 @@ UseSymmetry False
 {mol_block}
 
 MolecularDynamics
-  NSteps 100000
+  NSteps {nsteps}
   TimeStep 0.1
   InitialVelocities
     Type Random
@@ -196,8 +219,8 @@ MolecularDynamics
     Frequency 1
     Coords {x:.8f} {y:.8f} {z:.8f}
     VelocityDirection 0.0 0.0 -1.0
-    Velocity {PROJECTILE_SPEED_A_FS:.6f}
-    MinDistance 3.0
+    Velocity {speed_a_fs:.6f}
+    MinDistance {min_distance_a:.3f}
     NumAttempts 1
     Rotate Yes
   End
@@ -220,13 +243,7 @@ End
 Engine ReaxFF
   ForceField {forcefield_rel}
   TaperBO Yes
-  Charges
-    Solver Direct
-    Constraint Region=slab Charge=0.0
-    Converge
-      Charge 1.0e-6
-    End
-  End
+{charge_block}
 EndEngine
 EOF
 """
@@ -248,6 +265,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--campaign", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--temperature", type=int, default=2500)
+    parser.add_argument("--speed", type=float, default=PROJECTILE_SPEED_A_FS)
+    parser.add_argument("--height", type=float, default=5.0)
+    parser.add_argument("--min-distance", type=float, default=3.0)
+    parser.add_argument("--charge-mode", choices=("slab_neutral", "unconstrained"), default="slab_neutral")
+    parser.add_argument("--nsteps", type=int, default=100000)
     args = parser.parse_args()
 
     campaign = args.campaign
@@ -272,7 +294,7 @@ def main() -> int:
             lattice=structure.lattice,
             sink_atoms=sink_atoms,
         )
-        coords = insertion_site(campaign, substrate)
+        coords = insertion_site(campaign, substrate, args.height)
         for projectile in PROJECTILES:
             run_dir = gun_root / substrate / projectile / f"{args.temperature}K"
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -286,6 +308,11 @@ def main() -> int:
                 coords=coords,
                 forcefield_rel="../../../../00_inputs/ffield_growth_test",
                 temperature=args.temperature,
+                speed_a_fs=args.speed,
+                min_distance_a=args.min_distance,
+                initial_height_a=args.height,
+                charge_mode=args.charge_mode,
+                nsteps=args.nsteps,
             )
             run_path = run_dir / "run_gun.sh"
             run_path.write_text(script)
@@ -299,8 +326,12 @@ def main() -> int:
                     "insert_x_A": coords[0],
                     "insert_y_A": coords[1],
                     "insert_z_A": coords[2],
-                    "velocity_A_fs": PROJECTILE_SPEED_A_FS,
-                    "translational_energy_eV": projectile_energy_ev(projectile_molecule),
+                    "velocity_A_fs": args.speed,
+                    "translational_energy_eV": projectile_energy_ev(projectile_molecule, args.speed),
+                    "initial_height_A": args.height,
+                    "min_distance_A": args.min_distance,
+                    "charge_mode": args.charge_mode,
+                    "nsteps": args.nsteps,
                     "base_atoms": len(sink_atoms),
                     "growth_atoms": len(minimized_atoms) - len(sink_atoms),
                     "run_dir": str(run_dir),
