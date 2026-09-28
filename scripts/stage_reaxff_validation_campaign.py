@@ -184,7 +184,7 @@ def stage_controls_and_deposition(root: Path, source_root: Path) -> None:
         "set -euo pipefail\n"
         "cd \"$(dirname \"$0\")\"\n"
         "mkdir -p deposition\n"
-        "for control_dir in substrate_controls/*; do\n"
+        "for control_dir in substrate_controls/terrace_cface_clean_rep1 substrate_controls/terrace_cface_clean_rep2 substrate_controls/terrace_cface_clean_rep3 substrate_controls/step1bl_cface_C_edge_rep1 substrate_controls/step1bl_cface_C_edge_rep2 substrate_controls/step1bl_cface_C_edge_rep3; do\n"
         "  control=\"$control_dir/control.log\"\n"
         "  while [ ! -f \"$control\" ]; do sleep 120; done\n"
         "  while ! grep -q 'NORMAL TERMINATION' \"$control\" 2>/dev/null; do\n"
