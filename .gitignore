@@ -14,3 +14,7 @@ dist/
 !/outputs/sprint2_update_report.md
 !/outputs/**/.gitkeep
 /notebooks/.ipynb_checkpoints/
+/reaxff/csi_growth_pilot_20260923/07_stability_matrix/**/*.results/
+/reaxff/csi_growth_pilot_20260923/07_stability_matrix/**/gun.log
+/reaxff/csi_growth_pilot_20260923/07_stability_matrix/**/substrate.log
+/reaxff/csi_growth_pilot_20260923/07_stability_matrix/matrix_no_charges.log

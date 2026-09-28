@@ -121,6 +121,22 @@ python scripts/analyze_reaxff_stability.py
 Only trajectories that survive insertion without EEM charge failure should be
 used to extract sticking, bond formation, energy, charge, and KMC-rate data.
 
+For completed no-charge runs, extract the RKF histories with the AMS Python
+environment:
+
+```bash
+/Applications/AMS2025.106.app/Contents/Resources/amshome/bin/amspython \
+  scripts/extract_reaxff_no_charge_data.py \
+  reaxff/csi_growth_pilot_20260923/07_stability_matrix
+```
+
+This writes `reaxff_no_charge_metrics.csv` and
+`reaxff_no_charge_summary.md`. The extraction reports closest approach,
+projectile bond order, energies, temperature extrema, and final molecule
+count. The no-charge campaign is a dynamics/sticking diagnostic only: it does
+not provide charge transfer and should not be converted directly into a
+growth rate when the substrate fragments or no projectile bond forms.
+
 ## KMC validation gates
 
 Before coupling KMC predictions to the wafer model, verify:
