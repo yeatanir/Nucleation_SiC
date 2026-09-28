@@ -1,0 +1,3 @@
+substrate,max_iterations,charge_mode,frozen_atoms,run_dir
+terrace_cface_clean,1000,no_charges,720,/Users/yeatanir/PhD/Nucleation_Recipe/Nucleation_SiC/reaxff/csi_growth_pilot_20260923/08_validation_campaign/minimization/terrace_cface_clean
+step1bl_cface_C_edge,1000,no_charges,720,/Users/yeatanir/PhD/Nucleation_Recipe/Nucleation_SiC/reaxff/csi_growth_pilot_20260923/08_validation_campaign/minimization/step1bl_cface_C_edge

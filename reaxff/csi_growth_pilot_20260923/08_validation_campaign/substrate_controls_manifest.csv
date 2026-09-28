@@ -1,0 +1,7 @@
+substrate,replica,seed,run_dir
+terrace_cface_clean,1,RNGSeed 101 202 303 404 505 606 707 808,/Users/yeatanir/PhD/Nucleation_Recipe/Nucleation_SiC/reaxff/csi_growth_pilot_20260923/08_validation_campaign/substrate_controls/terrace_cface_clean_rep1
+terrace_cface_clean,2,RNGSeed 1101 1202 1303 1404 1505 1606 1707 1808,/Users/yeatanir/PhD/Nucleation_Recipe/Nucleation_SiC/reaxff/csi_growth_pilot_20260923/08_validation_campaign/substrate_controls/terrace_cface_clean_rep2
+terrace_cface_clean,3,RNGSeed 2101 2202 2303 2404 2505 2606 2707 2808,/Users/yeatanir/PhD/Nucleation_Recipe/Nucleation_SiC/reaxff/csi_growth_pilot_20260923/08_validation_campaign/substrate_controls/terrace_cface_clean_rep3
+step1bl_cface_C_edge,1,RNGSeed 101 202 303 404 505 606 707 808,/Users/yeatanir/PhD/Nucleation_Recipe/Nucleation_SiC/reaxff/csi_growth_pilot_20260923/08_validation_campaign/substrate_controls/step1bl_cface_C_edge_rep1
+step1bl_cface_C_edge,2,RNGSeed 1101 1202 1303 1404 1505 1606 1707 1808,/Users/yeatanir/PhD/Nucleation_Recipe/Nucleation_SiC/reaxff/csi_growth_pilot_20260923/08_validation_campaign/substrate_controls/step1bl_cface_C_edge_rep2
+step1bl_cface_C_edge,3,RNGSeed 2101 2202 2303 2404 2505 2606 2707 2808,/Users/yeatanir/PhD/Nucleation_Recipe/Nucleation_SiC/reaxff/csi_growth_pilot_20260923/08_validation_campaign/substrate_controls/step1bl_cface_C_edge_rep3

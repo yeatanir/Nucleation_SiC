@@ -18,6 +18,7 @@ from statistics import mean
 
 BO_THRESHOLD = 0.30
 BOHR_TO_ANGSTROM = 0.529177210903
+PROJECTILE_ATOM_COUNTS = {"Si": 1, "Si2C": 3, "SiC2": 3}
 
 
 def read(kf, section: str, key: str, default=None):
@@ -29,7 +30,8 @@ def read(kf, section: str, key: str, default=None):
 
 def parse_case(name: str) -> dict[str, object]:
     pattern = re.compile(
-        r"^(?P<substrate>.+)_Si_v(?P<speed>[0-9.]+)_h(?P<height>[0-9.]+)_no_charges$"
+        r"^(?P<substrate>.+)_(?P<projectile>Si2C|SiC2|Si)_v(?P<speed>[0-9.]+)_h(?P<height>[0-9.]+)"
+        r"(?:_rep(?P<replica>[0-9]+))?_no_charges$"
     )
     match = pattern.match(name)
     if not match:
@@ -37,9 +39,10 @@ def parse_case(name: str) -> dict[str, object]:
     return {
         "case": name,
         "substrate": match.group("substrate"),
-        "projectile": "Si",
+        "projectile": match.group("projectile"),
         "speed_A_fs": float(match.group("speed")),
         "height_A": float(match.group("height")),
+        "replica": int(match.group("replica") or 1),
         "charge_mode": "no_charges",
     }
 
@@ -52,17 +55,24 @@ def frame_coords(raw: list[float]) -> list[tuple[float, float, float]]:
     return [tuple(raw[i : i + 3]) for i in range(0, len(raw), 3)]
 
 
-def projectile_bonds(kf, frame: int, projectile_index: int, n_substrate: int) -> tuple[int, float]:
+def projectile_bonds(kf, frame: int, projectile_indices: list[int], n_substrate: int) -> tuple[int, float]:
     indexes = read(kf, "History", f"Bonds.Index({frame})", [])
     atoms = read(kf, "History", f"Bonds.Atoms({frame})", [])
     orders = read(kf, "History", f"Bonds.Orders({frame})", [])
-    if projectile_index + 1 >= len(indexes):
-        return 0, 0.0
-    start = int(indexes[projectile_index]) - 1
-    end = int(indexes[projectile_index + 1]) - 1
-    selected = [float(orders[i]) for i in range(start, end) if int(atoms[i]) <= n_substrate]
-    strong = [order for order in selected if order >= BO_THRESHOLD]
-    return len(strong), max(strong, default=0.0)
+    bonded_pairs: set[tuple[int, int]] = set()
+    strong_orders: list[float] = []
+    for projectile_index in projectile_indices:
+        if projectile_index + 1 >= len(indexes):
+            continue
+        start = int(indexes[projectile_index]) - 1
+        end = int(indexes[projectile_index + 1]) - 1
+        for offset in range(start, end):
+            neighbor = int(atoms[offset])
+            order = float(orders[offset])
+            if neighbor <= n_substrate and order >= BO_THRESHOLD:
+                bonded_pairs.add((projectile_index + 1, neighbor))
+                strong_orders.append(order)
+    return len(bonded_pairs), max(strong_orders, default=0.0)
 
 
 def extract_run(results_dir: Path, case_info: dict[str, object]) -> dict[str, object]:
@@ -70,6 +80,7 @@ def extract_run(results_dir: Path, case_info: dict[str, object]) -> dict[str, ob
 
     kf = KFFile(str(results_dir / "ams.rkf"))
     n_substrate = int(read(kf, "ChemicalSystem(1)", "nAtoms", 0))
+    n_projectile = PROJECTILE_ATOM_COUNTS[str(case_info["projectile"])]
     initial_coords = frame_coords(read(kf, "ChemicalSystem(1)", "Coords", []))
     history_frames = int(read(kf, "History", "nEntries", 0))
     if history_frames < 1 or n_substrate < 1:
@@ -94,17 +105,18 @@ def extract_run(results_dir: Path, case_info: dict[str, object]) -> dict[str, ob
 
     for frame in range(1, history_frames + 1):
         coords = frame_coords(read(kf, "History", f"Coords({frame})", []))
-        if len(coords) > n_substrate:
-            projectile = coords[n_substrate]
-            projectile_z.append(projectile[2] * BOHR_TO_ANGSTROM)
+        if len(coords) >= n_substrate + n_projectile:
+            projectile_atoms = coords[n_substrate : n_substrate + n_projectile]
+            projectile_z.append(sum(atom[2] for atom in projectile_atoms) / len(projectile_atoms) * BOHR_TO_ANGSTROM)
             distances = []
-            for atom in substrate_coords:
-                dx = minimum_image(projectile[0] - atom[0], lx)
-                dy = minimum_image(projectile[1] - atom[1], ly)
-                dz = projectile[2] - atom[2]
-                distances.append(math.sqrt(dx * dx + dy * dy + dz * dz) * BOHR_TO_ANGSTROM)
+            for projectile_atom in projectile_atoms:
+                for atom in substrate_coords:
+                    dx = minimum_image(projectile_atom[0] - atom[0], lx)
+                    dy = minimum_image(projectile_atom[1] - atom[1], ly)
+                    dz = projectile_atom[2] - atom[2]
+                    distances.append(math.sqrt(dx * dx + dy * dy + dz * dz) * BOHR_TO_ANGSTROM)
             closest_distances.append(min(distances, default=math.nan))
-            count, maximum = projectile_bonds(kf, frame, n_substrate, n_substrate)
+            count, maximum = projectile_bonds(kf, frame, list(range(n_substrate, n_substrate + n_projectile)), n_substrate)
             projectile_bond_counts.append(count)
             projectile_bond_orders.append(maximum)
 
@@ -119,6 +131,7 @@ def extract_run(results_dir: Path, case_info: dict[str, object]) -> dict[str, ob
         **case_info,
         "results_dir": str(results_dir),
         "n_substrate_atoms": n_substrate,
+        "n_projectile_atoms": n_projectile,
         "n_history_frames": history_frames,
         "end_time_fs": times[-1],
         "initial_temperature_K": temperatures[0],

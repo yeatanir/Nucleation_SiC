@@ -181,6 +181,7 @@ def min_script(
     atoms: tuple[str, ...],
     coords: np.ndarray,
     lattice: tuple[float, float, float],
+    charge_mode: str = "eem",
 ) -> str:
     constraints = compact_atom_list(frozen)
     ax, by, cz = lattice
@@ -188,6 +189,14 @@ def min_script(
         f"    {element:<2s} {xyz[0]: .8f} {xyz[1]: .8f} {xyz[2]: .8f}"
         for element, xyz in zip(atoms, coords)
     )
+    if charge_mode == "no_charges":
+        properties_block = "  BondOrders Yes"
+        charge_block = "  Charges\n    Solver None\n  End"
+    elif charge_mode == "eem":
+        properties_block = "  BondOrders Yes\n  Charges Yes"
+        charge_block = "  Charges\n    Converge\n      Charge 1.0e-6\n    End\n  End"
+    else:
+        raise ValueError(f"unsupported minimization charge mode: {charge_mode}")
     return f"""#!/bin/bash
 set -euo pipefail
 export NSCM="${{NSCM:-1}}"
@@ -220,23 +229,20 @@ End
 GeometryOptimization
   Method FIRE
   CoordinateType Cartesian
+  Convergence
+    Quality Basic
+  End
   MaxIterations 1000
 End
 
 Properties
-  BondOrders Yes
-  Charges Yes
-  PESPointCharacter Yes
+{properties_block}
 End
 
 Engine ReaxFF
   ForceField {forcefield_rel}
   TaperBO Yes
-  Charges
-    Converge
-      Charge 1.0e-6
-    End
-  End
+{charge_block}
 EndEngine
 EOF
 """

@@ -137,6 +137,42 @@ count. The no-charge campaign is a dynamics/sticking diagnostic only: it does
 not provide charge transfer and should not be converted directly into a
 growth rate when the substrate fragments or no projectile bond forms.
 
+### Validation campaign
+
+The reproducible no-charge validation campaign is staged with:
+
+```bash
+PYTHONPATH="$PWD/scripts:$PWD/src" \
+python scripts/stage_reaxff_validation_campaign.py --mode minimization
+
+# Run the two precautionary minimizations first, then stage the campaign.
+PYTHONPATH="$PWD/scripts:$PWD/src" \
+python scripts/stage_reaxff_validation_campaign.py --mode controls
+```
+
+The campaign first runs six substrate-only controls (two surfaces and three
+replicas), followed by 36 deposition cases covering `Si`, `Si2C`, and `SiC2`,
+two impact speeds (`0.004` and `0.012 Angstrom/fs`), and three replicas. Every
+run uses a periodic cell, a 0.1 fs timestep, a global 2500 K Berendsen
+thermostat, and `Charges / Solver None`. Molecules are inserted after a 2 ps
+equilibration at 4 Angstrom above the lower bilayer, offset from the step edge.
+The bottom atoms are constrained only during the precautionary geometry
+minimization; they are mobile during all MD runs.
+
+Launchers and manifests are written under
+`reaxff/csi_growth_pilot_20260923/08_validation_campaign`. After completion,
+extract the histories with:
+
+```bash
+/Applications/AMS2025.106.app/Contents/Resources/amshome/bin/amspython \
+  scripts/extract_reaxff_no_charge_data.py \
+  reaxff/csi_growth_pilot_20260923/08_validation_campaign
+```
+
+These runs are a chemistry/sticking gate for later KMC parameterization. They
+are not themselves a wafer-scale growth-rate calculation, especially if the
+substrate heats, fragments, or fails to retain the incoming species.
+
 ## KMC validation gates
 
 Before coupling KMC predictions to the wafer model, verify:

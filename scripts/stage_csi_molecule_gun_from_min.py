@@ -121,8 +121,14 @@ def substrate_system_block(
     return "\n".join(lines)
 
 
-def insertion_site(campaign: Path, substrate: str, initial_height_a: float = 5.0) -> tuple[float, float, float]:
-    result_xyz = campaign / "02_minimization" / substrate / f"{substrate}_min.results" / "output.xyz"
+def insertion_site(
+    campaign: Path,
+    substrate: str,
+    initial_height_a: float = 5.0,
+    minimization_root: Path | None = None,
+) -> tuple[float, float, float]:
+    minimization_root = minimization_root or campaign / "02_minimization"
+    result_xyz = minimization_root / substrate / f"{substrate}_min.results" / "output.xyz"
     source_xyz = campaign / "00_inputs" / substrate / "structure.xyz"
     geometry_path = result_xyz if result_xyz.exists() else source_xyz
     _, minimized = read_xyz(geometry_path)
@@ -162,6 +168,9 @@ def gun_script(
     initial_height_a: float = 5.0,
     charge_mode: str = "slab_neutral",
     nsteps: int = 100000,
+    equilibration_steps: int = 0,
+    sampling_freq: int = 1000,
+    rng_seed: tuple[int, ...] | None = None,
 ) -> str:
     mol_block = projectile_block(MOLECULES[projectile], system_name)
     x, y, z = coords
@@ -189,6 +198,8 @@ def gun_script(
         properties_block = ""
     else:
         raise ValueError(f"unsupported charge mode: {charge_mode}")
+    seed_block = "" if rng_seed is None else "RNGSeed " + " ".join(str(value) for value in rng_seed) + "\n"
+    insertion_step = equilibration_steps + 1
     return f"""#!/bin/bash
 set -euo pipefail
 export NSCM="${{NSCM:-1}}"
@@ -202,6 +213,8 @@ export AMS_JOBNAME={substrate}_{projectile}_gun_{temperature}K_{charge_mode}_{sp
 "$AMSBIN/ams" --delete-old-results <<'EOF' > gun.log 2>&1
 Task MolecularDynamics
 UseSymmetry False
+
+{seed_block}
 
 {substrate_system}
 
@@ -221,8 +234,8 @@ MolecularDynamics
   End
   AddMolecules
     System {system_name}
-    StartStep 1
-    StopStep 1
+    StartStep {insertion_step}
+    StopStep {insertion_step}
     Frequency 1
     Coords {x:.8f} {y:.8f} {z:.8f}
     VelocityDirection 0.0 0.0 -1.0
@@ -236,7 +249,7 @@ MolecularDynamics
     AngularMomentum No
   End
   Trajectory
-    SamplingFreq 1000
+    SamplingFreq {sampling_freq}
     WriteBonds Yes
     WriteMolecules Yes
   End
