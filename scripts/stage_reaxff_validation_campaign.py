@@ -178,6 +178,26 @@ def stage_controls_and_deposition(root: Path, source_root: Path) -> None:
     write_manifest(root / "deposition_manifest.csv", deposition)
     write_launcher(root / "run_controls.sh", controls, "run_control.sh")
     write_launcher(root / "run_deposition.sh", deposition, "run_gun.sh")
+    gate = root / "run_deposition_after_controls.sh"
+    gate.write_text(
+        "#!/bin/bash\n"
+        "set -euo pipefail\n"
+        "cd \"$(dirname \"$0\")\"\n"
+        "mkdir -p deposition\n"
+        "for control_dir in substrate_controls/*; do\n"
+        "  control=\"$control_dir/control.log\"\n"
+        "  while [ ! -f \"$control\" ]; do sleep 120; done\n"
+        "  while ! grep -q 'NORMAL TERMINATION' \"$control\" 2>/dev/null; do\n"
+        "    if grep -q 'STOP ERROR\\|ERROR: Process received SIGINT' \"$control\" 2>/dev/null; then\n"
+        "      echo \"Control failed: $control\" >&2\n"
+        "      exit 1\n"
+        "    fi\n"
+        "    sleep 120\n"
+        "  done\n"
+        "done\n"
+        "bash run_deposition.sh > deposition_campaign.log 2>&1\n"
+    )
+    gate.chmod(0o755)
     print(f"Staged {len(controls)} substrate controls and {len(deposition)} deposition runs in {root}")
 
 
