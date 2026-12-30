@@ -204,7 +204,12 @@ function importText(name, text) {
   S.furnaces.push({ name: spec.name + ' (imported)', spec, source: 'dxf', warnings: d.warnings.concat(fr.dropped ? [`ignored ${fr.dropped} frame/axis lines`] : []) });
   renderFurnaceSel(); selectFurnace(S.furnaces.length - 1); go('furnace');
 }
-function download(name, text, type = 'application/json') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+let dlNs; if (window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(ns => { dlNs = ns; }).catch(() => { dlNs = null; });
+function download(name, text, type = 'application/json') {
+  if (dlNs) { dlNs.save({ filename: name, data: text }).catch(() => {}); return; }   // inside the Claude artifact viewer
+  downloadLink(name, text, type);
+}
+function downloadLink(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
 function dxfText(segs) { const o = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES']; for (const [a, b, c, d] of segs) o.push('0', 'LINE', '8', '0', '10', a, '20', b, '30', '0', '11', c, '21', d, '31', '0'); o.push('0', 'ENDSEC', '0', 'EOF'); return o.join('\n') + '\n'; }
 
 // ------------------------------------------------------------------ steady + run
