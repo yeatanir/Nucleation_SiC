@@ -621,3 +621,43 @@ surface_kinetics_sigma_model:
     units: K
     status: assumed
     source: estimate, as above
+
+reactor_furnace_model:
+  # Parameters of src/sic_pvt/reactor (added 2026-12-30). Per-furnace values live in each furnace.json.
+  condensation_coefficient_reactor:
+    value: 0.1
+    units: dimensionless
+    status: assumed
+    source: prior for the Hertz-Knudsen boundaries of the three-species transport; gives a ~20 mm boule for the logged recipe on the 144 mm furnace
+    range: [0.03, 1.0]
+    applicability: growth rate weakly sensitive (diffusion-limited), seed sigma_v strongly sensitive; calibrate to measured boule thickness or CFD seed partial pressures
+  lj_Si:
+    value: [2.910, 3036.0]
+    units: [angstrom, K]
+    status: paper-derived
+    source: Svehla, NASA TR R-132 (1962)
+  lj_Si2C:
+    value: [4.0, 500.0]
+    units: [angstrom, K]
+    status: assumed
+    source: estimate
+  stefan_flow_cap:
+    value: 0.9
+    units: vapour mole fraction
+    status: model-choice
+    source: caps the 1/(1 - x_v) enhancement; above ~0.9 the crucible is vapour-filled and the model is outside its range
+  cavity_emissivity:
+    value: 0.8
+    units: dimensionless
+    status: assumed
+    source: Growth Studio 5 calibration (graphite/SiC surfaces)
+  coil_efficiency_pvt144:
+    value: 0.69
+    units: dimensionless
+    status: calibrated
+    source: generator power of log 1794906604 during 2 Torr growth with the induction solver (0.58 with the Studio 5 skin-depth heat distribution)
+  felt_k_scale_pvt144:
+    value: 0.8
+    units: dimensionless
+    status: calibrated
+    source: Growth Studio 5 fit to log 1794906604

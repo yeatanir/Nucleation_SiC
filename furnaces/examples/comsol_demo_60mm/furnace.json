@@ -1,0 +1,154 @@
+{
+ "schema": "sic_pvt.furnace.v1",
+ "name": "COMSOL demo layout, 60 mm seed (example)",
+ "geometry": {
+  "dxf": "furnace.dxf",
+  "axis_x_mm": 0.0,
+  "tol_mm": 0.05,
+  "drop_frame": true
+ },
+ "grid": {
+  "max_cell_mm": [
+   2.5,
+   2.5
+  ]
+ },
+ "regions": [
+  {
+   "point": [
+    68,
+    40
+   ],
+   "material": "graphite",
+   "role": "",
+   "label": "crucible"
+  },
+  {
+   "point": [
+    30,
+    25
+   ],
+   "material": "sic_powder",
+   "role": "source",
+   "label": "SiC powder"
+  },
+  {
+   "point": [
+    30,
+    62
+   ],
+   "material": "gas",
+   "role": "growth_cavity",
+   "label": "growth chamber"
+  },
+  {
+   "point": [
+    15,
+    77.5
+   ],
+   "material": "sic_crystal",
+   "role": "seed",
+   "label": "seed \u00d860"
+  },
+  {
+   "point": [
+    90,
+    40
+   ],
+   "material": "graphite_felt",
+   "role": "",
+   "label": "felt"
+  },
+  {
+   "point": [
+    150,
+    -20
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 1"
+  },
+  {
+   "point": [
+    150,
+    5
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 2"
+  },
+  {
+   "point": [
+    150,
+    30
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 3"
+  },
+  {
+   "point": [
+    150,
+    55
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 4"
+  }
+ ],
+ "coil": {
+  "frequency_hz": 16000,
+  "max_power_W": 20000,
+  "efficiency": 0.6,
+  "shift_mm": 0
+ },
+ "pyrometers": {
+  "top": {
+   "point": [
+    1,
+    120
+   ],
+   "look": "down",
+   "emissivity_window": 0.72,
+   "wavelength_um": 0.9,
+   "control": true
+  },
+  "bottom": {
+   "point": [
+    1,
+    -40
+   ],
+   "look": "up",
+   "emissivity_window": 0.72,
+   "wavelength_um": 0.9
+  }
+ },
+ "boundary": {
+  "T_ambient_K": 293.15,
+  "T_cold_K": 293.15,
+  "contact_htc": 200,
+  "view_factor_scale": 1.0
+ },
+ "thermal": {
+  "felt_k_scale": 1.0,
+  "cavity_emissivity": 0.8
+ },
+ "ageing": {
+  "rate_per_h": 0.0
+ },
+ "process": {
+  "offcut_deg": 4.0,
+  "condensation_coefficient": 0.1
+ },
+ "recipe": {
+  "Tset": 2050,
+  "tHeat": 3,
+  "tPump": 0.5,
+  "tGrow": 10,
+  "Tset2": 2050,
+  "tGrow2": 0,
+  "tCool": 8,
+  "Pgrow": 500
+ },
+ "notes": "Layout only. COMSOL's own model uses H2, a single lumped SiC species and tabulated rates; this uses Ar and the three-species model."
+}

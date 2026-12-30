@@ -1,0 +1,38 @@
+<h2 style="margin-top:4px">What this studio is</h2>
+<p>A front end to the <code>sic_pvt.reactor</code> package in this repository. The same furnace description (<code>furnace.json</code>) drives three things: the in-page engine, the local Python engine (<code>sic-pvt studio</code>) and the command line (<code>sic-pvt run</code>). Both engines implement the same algorithms, and a parity test in <code>tests/</code> checks that they agree to about 1e-8 on the example furnaces.</p>
+
+<h2>Bring your own furnace</h2>
+<ol>
+<li>Draw the axisymmetric half-section in any CAD tool: radius along +x, height along +y, axis at x = 0, millimetres. Closed outlines become regions. Lines, polylines (including arcs), arcs and circles are read. Drawing frames and axis lines are ignored.</li>
+<li>Drop the DXF on the Furnace tab. The studio finds the closed regions, marks the outside, and guesses the coil (repeated detached rectangles). Layer names such as <i>felt</i>, <i>powder</i>, <i>seed</i>, <i>quartz</i> or <i>coil</i> are used when the outlines are closed polylines.</li>
+<li>Click each region and set its material. Mark the seed (role <i>seed</i>), the subliming source (role <i>source</i>; a porous plate above the powder can carry it too) and, if it is not found automatically, the growth cavity.</li>
+<li>Check the pyrometer points in <code>furnace.json</code> (by default on the axis, looking down from the top and up from the bottom). Then <b>Download furnace.json</b>; it embeds the geometry, so it is all you need to run elsewhere.</li>
+</ol>
+<p>A region that stays open (a gap in the outline wider than 0.05 mm) merges with its neighbour or with the outside; the Checks panel reports it. Fix the drawing, or add the missing line to <code>geometry.extra_segments</code>.</p>
+
+<h2>Physics</h2>
+<ul>
+<li><b>Induction:</b> a time-harmonic vector potential, ψ = r·A_φ, is solved on an r–z grid extended to three times the coil radius. Joule heat is q = ½σω²|A|². The PID sets the generator power on the control pyrometer; the coil-to-load efficiency converts that to absorbed power.</li>
+<li><b>Heat transfer:</b> implicit finite-volume conduction with temperature-dependent properties. Radiation across gas cavities is treated as an effective conductivity 4σT³ε_eff·L, where L is the gas chord through each cell, taken from the geometry. Radiation to the cold chamber uses a view factor to the nearest aperture, also found from the geometry. Felt properties include pore-gas (Knudsen) conduction and ageing by Si vapour.</li>
+<li><b>Vapour transport:</b> Si, Si₂C and SiC₂ diffuse through argon (Chapman–Enskog diffusivities, Stefan-flow factor 1/(1 − x_v)). Hertz–Knudsen conditions apply at the source and at the crystal, with equilibrium pressures over SiC + C (Vallejos-Burgos 2026, piecewise van't Hoff). The growth rate comes from the net carbon flux.</li>
+<li><b>Seed surface:</b> the vapour supersaturation is σ_v = (p_Si₂C + 2p_SiC₂)/(equilibrium) − 1 at the local front temperature. BCF with desorption gives the terrace profile σ_s(x). Classical 2D nucleation per polytype (4H, 6H, 3C) uses a terrace–step–kink step free energy, validated against the solid-on-solid KMC in <code>sic_pvt.kmc.sos_vicinal</code>.</li>
+<li><b>Boule:</b> cavity cells below the seed turn into crystal as the local thickness grows, so the growth front moves toward the source.</li>
+</ul>
+
+<h2>Calibration status</h2>
+<ul>
+<li><b>Furnace heat balance:</b> material laws and calibration knobs come from Growth Studio 5, fitted to furnace log 1794906604 (felt k × 0.8, pore-gas share 1.8, ageing 0.07 /h). With the induction solver the coil efficiency refits to 0.69. Power then follows the log through growth, including the rise from felt ageing.</li>
+<li><b>Condensation coefficient α:</b> a prior of 0.1. Growth rate is weakly sensitive to it (diffusion-limited), but σ_v at the seed is strongly sensitive, because the kinetic limit sets how far the surface sits from equilibrium. Calibrate it against a measured boule thickness, or replace it with seed partial pressures from your CFD.</li>
+<li><b>Edge energy (0.6 eV) and surface diffusion length (20 nm):</b> priors that set absolute 2D-nucleation counts. The KMC shows edge energies below about 0.5 eV give a thermally rough surface. AFM terrace statistics would pin both.</li>
+</ul>
+
+<h2>Known limitations</h2>
+<ul>
+<li>No gas convection in the cavity (the Péclet number is small at a few Torr). No Si loss through porous graphite walls, and no reaction with graphite (walls are inert by default; <code>process.wall_condition: "equilibrium"</code> buffers them instead).</li>
+<li>Species are solved independently; there is no Si:C stoichiometry constraint at the crystal surface (growth is taken as carbon-limited).</li>
+<li>Radiation is approximated: effective conductivity in cavities and view factors to apertures, not a full surface-to-surface exchange.</li>
+<li>Source evolution (graphitisation, recrystallisation) and thermal stress are not modelled yet.</li>
+</ul>
+
+<h2>Run it locally (Python engine)</h2>
+<p><code>pip install -e .</code>, then <code>sic-pvt studio</code>. The page reloads on the Python engine (the chip in the header turns green). From the command line: <code>sic-pvt import my.dxf -o furnaces/mine/furnace.json</code>, <code>sic-pvt check …</code>, <code>sic-pvt steady … --T 2050 --P 267</code>, <code>sic-pvt run … -o outputs/run1</code>.</p>

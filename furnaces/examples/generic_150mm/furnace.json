@@ -1,0 +1,217 @@
+{
+ "schema": "sic_pvt.furnace.v1",
+ "name": "Generic 150 mm PVT hot zone (example)",
+ "geometry": {
+  "dxf": "furnace.dxf",
+  "axis_x_mm": 0.0,
+  "tol_mm": 0.05,
+  "drop_frame": true
+ },
+ "grid": {
+  "max_cell_mm": [
+   3.5,
+   4.0
+  ]
+ },
+ "regions": [
+  {
+   "point": [
+    60,
+    12
+   ],
+   "material": "graphite",
+   "role": "",
+   "label": "crucible"
+  },
+  {
+   "point": [
+    45,
+    70
+   ],
+   "material": "sic_powder",
+   "role": "source",
+   "label": "SiC powder"
+  },
+  {
+   "point": [
+    40,
+    160
+   ],
+   "material": "gas",
+   "role": "growth_cavity",
+   "label": "growth cavity"
+  },
+  {
+   "point": [
+    40,
+    207.5
+   ],
+   "material": "sic_crystal",
+   "role": "seed",
+   "label": "seed \u00d8152"
+  },
+  {
+   "point": [
+    86,
+    180
+   ],
+   "material": "graphite",
+   "role": "",
+   "label": "guide ring"
+  },
+  {
+   "point": [
+    120,
+    100
+   ],
+   "material": "graphite_felt",
+   "role": "",
+   "label": "felt"
+  },
+  {
+   "point": [
+    153,
+    100
+   ],
+   "material": "quartz",
+   "role": "",
+   "label": "quartz tube"
+  },
+  {
+   "point": [
+    100,
+    -87
+   ],
+   "material": "cold",
+   "role": "",
+   "label": "water-cooled base"
+  },
+  {
+   "point": [
+    5,
+    -40
+   ],
+   "material": "gas",
+   "role": "",
+   "label": "bottom sight tube"
+  },
+  {
+   "point": [
+    211,
+    -15
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 1"
+  },
+  {
+   "point": [
+    211,
+    27
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 2"
+  },
+  {
+   "point": [
+    211,
+    69
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 3"
+  },
+  {
+   "point": [
+    211,
+    111
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 4"
+  },
+  {
+   "point": [
+    211,
+    153
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 5"
+  },
+  {
+   "point": [
+    211,
+    195
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 6"
+  },
+  {
+   "point": [
+    211,
+    237
+   ],
+   "material": "coil",
+   "role": "",
+   "label": "coil turn 7"
+  }
+ ],
+ "coil": {
+  "frequency_hz": 10000,
+  "max_power_W": 50000,
+  "efficiency": 0.6,
+  "shift_mm": 0
+ },
+ "pyrometers": {
+  "top": {
+   "point": [
+    1,
+    260
+   ],
+   "look": "down",
+   "emissivity_window": 0.72,
+   "wavelength_um": 0.9,
+   "control": true
+  },
+  "bottom": {
+   "point": [
+    1,
+    -20
+   ],
+   "look": "up",
+   "emissivity_window": 0.72,
+   "wavelength_um": 0.9
+  }
+ },
+ "boundary": {
+  "T_ambient_K": 300,
+  "T_cold_K": 300,
+  "contact_htc": 200,
+  "view_factor_scale": 1.0
+ },
+ "thermal": {
+  "felt_k_scale": 0.8,
+  "felt_gas_fraction": 1.8,
+  "cavity_emissivity": 0.8
+ },
+ "ageing": {
+  "rate_per_h": 0.0
+ },
+ "process": {
+  "offcut_deg": 4.0,
+  "condensation_coefficient": 0.1
+ },
+ "recipe": {
+  "Tset": 2100,
+  "tHeat": 5,
+  "tPump": 0.5,
+  "tGrow": 40,
+  "Tset2": 2100,
+  "tGrow2": 0,
+  "tCool": 20,
+  "Pgrow": 400
+ }
+}

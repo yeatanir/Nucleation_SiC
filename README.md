@@ -2,6 +2,22 @@
 
 Multiscale modeling tools for early-stage 4H-SiC PVT growth on vicinal C-face seeds. The project connects reactor-scale CFD fields to surface diffusion, step-flow capture, terrace nucleation, and polytype-risk metrics.
 
+## Start here: furnace model and studio
+
+```bash
+pip install -e .
+sic-pvt studio                         # browser front end on the Python engine
+# or open studio/dist/SiC_Growth_Studio.html directly (runs in the page)
+sic-pvt import my_furnace.dxf -o furnaces/mine/furnace.json   # your own drawing
+sic-pvt check furnaces/mine/furnace.json --png preview.png
+sic-pvt run furnaces/mine/furnace.json -o outputs/run1
+```
+
+A DXF half-section of any hot zone becomes a `furnace.json`: regions, materials, roles, coil, pyrometers and recipe.
+`sic_pvt.reactor` then solves induction heating, heat transfer with PID control, and Si/Si₂C/SiC₂ transport.
+Those give the growth-front temperature, supersaturation and growth rate, which drive the nucleation model below.
+See [docs/reactor_and_studio.md](docs/reactor_and_studio.md); the VesselTwin drop-in is in `integrations/vesseltwin/`.
+
 ## Model layers
 
 ```text
