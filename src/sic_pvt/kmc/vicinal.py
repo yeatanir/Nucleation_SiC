@@ -1,24 +1,34 @@
-"""Reference rejection-free KMC model for Si/C deposition on a vicinal surface.
+"""Vicinal-cell KMC bridge (CFD cell → local surface kinetics).
 
-This is deliberately small and inspectable.  It is a calibration/reference
-model, not a replacement for atomistic ReaxFF.  ReaxFF/DFT barriers can be
-inserted through :class:`VicinalKMCParameters` once they are available.
+The previous implementation in this file was a placeholder: adatoms never bonded,
+attached to steps or desorbed; a step "capture" was counted every time an atom
+entered the step column without removing it (one Si atom logged >1,600
+captures), ``island_captured`` was never incremented so the capture probability
+was always 1, molecules split into atoms on random sites, and the lattice was a
+single square layer with no stacking. It has been replaced by the solid-on-solid
+model in :mod:`sic_pvt.kmc.sos_vicinal`, which is validated against the BCF
+growth rate and against 2D nucleation theory (see tests/test_sos_vicinal.py).
+
+This module keeps the old public entry points so scripts and the CFD coupling
+continue to work, but the result now carries physically meaningful quantities.
 """
 
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
 
-from sic_pvt.constants import K_B_EV
-from sic_pvt.kmc.engine import BKLKMC
-from sic_pvt.kmc.events import Event
-from sic_pvt.kmc.observables import Observables
-from sic_pvt.kmc.rates import arrhenius_rate
+from sic_pvt.kmc.sos_vicinal import SOSParameters, VicinalSOSKMC, ROW_SPACING_FACTOR
+from sic_pvt.source_thermodynamics import GraphiteBufferedSiCSource
+from sic_pvt.surface_kinetics import (
+    SurfaceKineticsParameters,
+    critical_nucleus,
+    max_terrace_supersaturation,
+    supersaturation_from_net_carbon_flux,
+)
 
-
+AVOGADRO = 6.02214076e23
 SPECIES = ("Si", "C")
 MOLECULE_COMPOSITION = {
     "Si": {"Si": 1, "C": 0},
@@ -27,176 +37,24 @@ MOLECULE_COMPOSITION = {
 }
 
 
-@dataclass(frozen=True)
-class VicinalKMCParameters:
-    """Kinetic parameters for one local CFD/KMC cell."""
-
-    temperature_k: float
-    terrace_width_m: float
-    surface_cell_area_m2: float = 1.0e-19
-    site_spacing_m: float = 3.073e-10
-    attempt_frequency_s: float = 1.0e13
-    si_diffusion_barrier_ev: float = 0.96
-    c_diffusion_barrier_ev: float = 1.10
-    step_crossing_barrier_ev: float = 0.20
-    critical_nucleus_size: int = 2
-    step_capture_multiplier: float = 1.0
-
-    def __post_init__(self) -> None:
-        if self.temperature_k <= 0.0 or self.terrace_width_m <= 0.0:
-            raise ValueError("temperature and terrace width must be positive")
-        if self.critical_nucleus_size < 1:
-            raise ValueError("critical_nucleus_size must be at least one")
-
-    @property
-    def terrace_sites(self) -> int:
-        return max(2, int(round(self.terrace_width_m / self.site_spacing_m)))
-
-    def diffusion_rate_s(self, species: str) -> float:
-        barriers = {"Si": self.si_diffusion_barrier_ev, "C": self.c_diffusion_barrier_ev}
-        return arrhenius_rate(self.attempt_frequency_s, barriers[species], self.temperature_k)
-
-    def step_crossing_rate_s(self, species: str) -> float:
-        return self.diffusion_rate_s(species) * np.exp(
-            -self.step_crossing_barrier_ev / (K_B_EV * self.temperature_k)
-        )
-
-
 @dataclass
 class VicinalResult:
-    """Coarse-grained output returned to the continuum model."""
+    """Observables of one local cell (field names kept from the old API)."""
 
     time_s: float
-    stable_cluster_count: int
+    stable_cluster_count: int          # terrace islands at the end with ≥ max(4, N*) units, not attached to a step
     largest_cluster_size: int
-    terrace_nucleation_count: int
-    step_capture_count: int
+    terrace_nucleation_count: int      # same as stable_cluster_count (snapshot; see sos_vicinal for caveats)
+    step_capture_count: int            # units incorporated net (adsorbed − desorbed) minus units in islands
     diffusion_hops: int
-    deposited_atoms: dict[str, int]
-    step_capture_probability: float
+    deposited_atoms: dict[str, int]    # units adsorbed, reported as Si and C atoms (1:1 growth unit)
+    step_capture_probability: float    # net incorporated / adsorbed  (BCF capture efficiency incl. desorption)
     stable_cluster_density_m2: float
-    critical_nucleus_size: int
-
-
-class VicinalSurfaceKMC:
-    """Small 2-D lattice with periodic step-parallel boundaries."""
-
-    def __init__(self, parameters: VicinalKMCParameters, *, seed: int = 1, ny: int = 12):
-        self.parameters = parameters
-        self.nx = parameters.terrace_sites
-        self.ny = max(2, int(ny))
-        self.rng = np.random.default_rng(seed)
-        self.engine = BKLKMC(rng=seed)
-        self.occupancy = np.full((self.nx, self.ny), "", dtype="U2")
-        self.step_columns = np.zeros(self.nx, dtype=bool)
-        self.step_columns[0] = True
-        self.step_columns[-1] = True
-        self.observables = Observables()
-        self._flux_molecules = {name: 0.0 for name in MOLECULE_COMPOSITION}
-
-    def set_fluxes(self, molecular_flux_m2_s: dict[str, float]) -> None:
-        unknown = set(molecular_flux_m2_s) - set(MOLECULE_COMPOSITION)
-        if unknown:
-            raise ValueError(f"unsupported deposition species: {sorted(unknown)}")
-        self._flux_molecules = {name: max(0.0, float(molecular_flux_m2_s.get(name, 0.0))) for name in MOLECULE_COMPOSITION}
-
-    def _deposition_rates(self) -> list[Event]:
-        area = self.nx * self.ny * self.parameters.surface_cell_area_m2
-        total = sum(self._flux_molecules.values()) * area
-        if total <= 0.0:
-            return []
-        events: list[Event] = []
-        for molecule, flux in self._flux_molecules.items():
-            rate = flux * area
-            if rate <= 0.0:
-                continue
-            events.append(Event(f"deposit_{molecule}", rate, lambda m=molecule: self._deposit(m)))
-        return events
-
-    def _deposit(self, molecule: str) -> None:
-        composition = MOLECULE_COMPOSITION[molecule]
-        for species, amount in composition.items():
-            for _ in range(amount):
-                empty = np.argwhere(self.occupancy == "")
-                if len(empty) == 0:
-                    return
-                x, y = empty[self.rng.integers(len(empty))]
-                self.occupancy[x, y] = species
-                self.observables.increment("arrivals", species)
-
-    def _diffusion_events(self) -> list[Event]:
-        events: list[Event] = []
-        for x, y in np.argwhere(self.occupancy != ""):
-            species = str(self.occupancy[x, y])
-            rate = self.parameters.diffusion_rate_s(species) / 4.0
-            for direction in range(4):
-                events.append(Event("diffusion", rate, lambda x=x, y=y, d=direction: self._diffuse(x, y, d)))
-        return events
-
-    def _diffuse(self, x: int, y: int, direction: int) -> None:
-        dx, dy = ((1, 0), (-1, 0), (0, 1), (0, -1))[direction]
-        nx = x + dx
-        ny = (y + dy) % self.ny
-        if nx < 0 or nx >= self.nx or self.occupancy[nx, ny] != "":
-            return
-        species = str(self.occupancy[x, y])
-        self.occupancy[nx, ny] = species
-        self.occupancy[x, y] = ""
-        self.observables.diffusion_hops += 1
-        if self.step_columns[nx] and not self.step_columns[x]:
-            self.observables.step_captured += 1
-
-    def _clusters(self) -> list[list[tuple[int, int]]]:
-        seen: set[tuple[int, int]] = set()
-        clusters: list[list[tuple[int, int]]] = []
-        for x, y in np.argwhere(self.occupancy != ""):
-            start = (int(x), int(y))
-            if start in seen:
-                continue
-            queue = deque([start])
-            seen.add(start)
-            cluster: list[tuple[int, int]] = []
-            while queue:
-                cx, cy = queue.popleft()
-                cluster.append((cx, cy))
-                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                    neighbour = (cx + dx, (cy + dy) % self.ny)
-                    if 0 <= neighbour[0] < self.nx and neighbour not in seen:
-                        if self.occupancy[neighbour] != "":
-                            seen.add(neighbour)
-                            queue.append(neighbour)
-            clusters.append(cluster)
-        return clusters
-
-    def result(self) -> VicinalResult:
-        clusters = self._clusters()
-        stable = [cluster for cluster in clusters if len(cluster) >= self.parameters.critical_nucleus_size + 1]
-        area = self.nx * self.ny * self.parameters.surface_cell_area_m2
-        deposited = {species: int(count) for species, count in self.observables.arrivals.items()}
-        total_capture = self.observables.step_captured + self.observables.island_captured
-        return VicinalResult(
-            time_s=self.engine.state.time_s,
-            stable_cluster_count=len(stable),
-            largest_cluster_size=max((len(cluster) for cluster in clusters), default=0),
-            terrace_nucleation_count=len(stable),
-            step_capture_count=self.observables.step_captured,
-            diffusion_hops=self.observables.diffusion_hops,
-            deposited_atoms=deposited,
-            step_capture_probability=self.observables.step_captured / max(1, total_capture),
-            stable_cluster_density_m2=len(stable) / area,
-            critical_nucleus_size=self.parameters.critical_nucleus_size,
-        )
-
-    def run(self, duration_s: float, molecular_flux_m2_s: dict[str, float]) -> VicinalResult:
-        if duration_s <= 0.0:
-            raise ValueError("duration_s must be positive")
-        self.set_fluxes(molecular_flux_m2_s)
-        while self.engine.state.time_s < duration_s:
-            events = self._deposition_rates() + self._diffusion_events()
-            if not events:
-                break
-            self.engine.step(events)
-        return self.result()
+    critical_nucleus_size: float       # CNT N* at the terrace-centre supersaturation (informational)
+    supersaturation: float = 0.0       # vapour σ_v used for the run
+    faulted_islands: int = 0
+    faulted_unit_fraction: float = 0.0
+    growth_rate_BL_s: float = 0.0
 
 
 def elemental_arrival_fluxes(molecular_flux_m2_s: dict[str, float]) -> dict[str, float]:
@@ -215,19 +73,58 @@ def run_local_vicinal_cell(
     *,
     temperature_k: float,
     terrace_width_m: float,
-    molecular_flux_m2_s: dict[str, float],
+    molecular_flux_m2_s: dict[str, float] | None = None,
     duration_s: float,
     seed: int = 1,
-    critical_nucleus_size: int = 2,
+    critical_nucleus_size: int | None = None,   # accepted for backward compatibility; N* now emerges
+    supersaturation: float | None = None,
+    kinetics: SurfaceKineticsParameters | None = None,
+    source: GraphiteBufferedSiCSource | None = None,
+    ly: int = 48,
+    max_events: int = 20_000_000,
 ) -> VicinalResult:
-    """Convenience bridge for one CFD cell."""
+    """Run the solid-on-solid KMC for one CFD cell.
 
-    model = VicinalSurfaceKMC(
-        VicinalKMCParameters(
-            temperature_k=temperature_k,
-            terrace_width_m=terrace_width_m,
-            critical_nucleus_size=critical_nucleus_size,
-        ),
-        seed=seed,
+    The driving force is the vapour supersaturation σ_v. Give it directly, or give the CFD *net*
+    molecular fluxes (molecules m⁻² s⁻¹), which are converted to σ_v by Hertz–Knudsen inversion of
+    the carbon flux at the local temperature. Diffusion length and edge energy come from ``kinetics``
+    so the KMC and the continuum model use the same parameters.
+    """
+
+    kin = kinetics or SurfaceKineticsParameters()
+    if supersaturation is None:
+        if molecular_flux_m2_s is None:
+            raise ValueError("give either supersaturation or molecular_flux_m2_s")
+        carbon_mol = elemental_arrival_fluxes(molecular_flux_m2_s)["C"] / AVOGADRO
+        supersaturation = float(supersaturation_from_net_carbon_flux(
+            carbon_mol, temperature_k, source or GraphiteBufferedSiCSource(), kin.condensation_coefficient))
+    xs = float(kin.diffusion_length_m(temperature_k))
+    params = SOSParameters.from_continuum(
+        temperature_k, xs, kin.edge_energy_eV, hop_barrier_eV=kin.hop_barrier_eV,
+        attempt_frequency_hz=kin.attempt_frequency_hz, lattice_a_m=kin.lattice_a_m,
     )
-    return model.run(duration_s, molecular_flux_m2_s)
+    rows = max(4, int(round(terrace_width_m / (kin.lattice_a_m * ROW_SPACING_FACTOR))))
+    model = VicinalSOSKMC(params, terrace_rows=rows, n_steps=4, ly=ly, seed=seed)
+    smax = float(max_terrace_supersaturation(supersaturation, model.terrace_width_m, xs,
+                                             kin.kinetic_length_ascending_m, kin.kinetic_length_descending_m))
+    n_star, _ = critical_nucleus(smax, temperature_k, kin)
+    # count only clusters at least as large as the critical nucleus: smaller ones are thermal fluctuations
+    min_island = int(max(4, min(np.ceil(float(n_star)), 10_000)))
+    res = model.run(duration_s, supersaturation=supersaturation, max_events=max_events, min_island=min_island)
+    net = res.adsorbed - res.desorbed
+    return VicinalResult(
+        time_s=res.time_s,
+        stable_cluster_count=res.islands,
+        largest_cluster_size=res.largest_island,
+        terrace_nucleation_count=res.islands,
+        step_capture_count=int(max(net, 0)),
+        diffusion_hops=res.hops,
+        deposited_atoms={"Si": res.adsorbed, "C": res.adsorbed},
+        step_capture_probability=float(net / res.adsorbed) if res.adsorbed else 0.0,
+        stable_cluster_density_m2=res.island_density_m2,
+        critical_nucleus_size=float(n_star),
+        supersaturation=float(supersaturation),
+        faulted_islands=res.faulted_islands,
+        faulted_unit_fraction=res.faulted_unit_fraction,
+        growth_rate_BL_s=res.growth_rate_BL_s,
+    )

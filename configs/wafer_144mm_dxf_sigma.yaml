@@ -1,0 +1,9 @@
+# 144-mm seed in the Untitled.dxf crucible (seed radius 72 mm, porous plate at z=224, seed at z=291.1).
+# No CFD exists for this geometry yet: the 165-mm CFD radial shape is transferred with normalized
+# mapping as a placeholder. Replace with this crucible's own CFD export before drawing conclusions.
+extends: wafer_165mm_cfd_sigma.yaml
+geometry:
+  seed_diameter_mm: 144.0
+  gap_length_mm: 67.1
+  profile_radius_mapping: normalized
+  profile_reference_radius_mm: 82.5

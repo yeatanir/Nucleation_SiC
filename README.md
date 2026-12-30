@@ -17,10 +17,13 @@ Wafer model: step-flow probability, nucleation hazard, polytype risk
 Experiment: AFM, Raman/XRD, growth rate, composition, edge defects
 ```
 
-The current implementation has two complementary levels:
+The current implementation has three complementary levels:
 
-- `sic_pvt.wafer_model`: the existing fast radial/wafer-scale reduced model.
-- `sic_pvt.kmc.vicinal`: a transparent rejection-free reference KMC model for a periodic stepped surface.
+- `sic_pvt.surface_kinetics`: supersaturation-driven surface kinetics. Carbon-carrier σ_v at the seed comes from CFD partial pressures, a Hertz–Knudsen inversion of the CFD carbon flux, or a gap-transport closure. BCF with desorption and Ehrlich–Schwoebel kinetic lengths gives σ_s(x). Classical 2D nucleation per polytype uses a TSK step free energy.
+- `sic_pvt.wafer_model` / `sic_pvt.cfd_coupling`: wafer-scale maps. With a `kinetics:` config section the hazard uses the σ model (`hazard_model: sigma_bcf_cnt`). Without one, the legacy flux power law is kept for comparison.
+- `sic_pvt.kmc.sos_vicinal`: a numba solid-on-solid KMC on a vicinal triangular lattice. It has bonding, desorption, an ES barrier and explicit 4H stacking. It is validated against BCF growth rates (within 6%) and against CNT island counts. `sic_pvt.kmc.vicinal` is the compatibility wrapper.
+
+Seed size, off-cut, source–seed gap and CFD-profile radial mapping are set in a `geometry:` config section (see `configs/wafer_144mm_dxf_sigma.yaml`). What changed and why, the validation tables, and the roadmap are in [docs/physics_corrections_2026_12.md](docs/physics_corrections_2026_12.md).
 
 The KMC model is intentionally an auditable reference backend. ReaxFF and DFT provide chemistry-specific barriers; a faster backend such as kmos can be introduced only after this reference model is validated.
 
@@ -32,7 +35,7 @@ The model incorporates the graphite-buffered SiC vapor species `Si`, `Si2C`, and
 
 That paper reports a stepped-surface scaling exponent of `0.365 +/- 0.016`, compared with approximately `0.5` for an ideal flat surface. We use these as validation benchmarks, not hard-coded model constants.
 
-The provisional critical nucleus hypothesis is `i = 2`: dimers are metastable and clusters of three or more atoms are treated as stable until ReaxFF/DFT tests establish the actual value for our 4H-SiC C-face chemistry.
+The critical nucleus is no longer assumed. It follows from Δμ and the step free energy, N* = πβ²Ω/Δμ², and is reported per cell. The earlier `i = 2` hypothesis applies only at very large σ.
 
 ## Quick start
 
@@ -186,7 +189,7 @@ Before coupling KMC predictions to the wafer model, verify:
 
 ## Status and limitations
 
-The wafer model is a reduced screening model. The vicinal KMC is a reference implementation, not yet a production-scale simulator. Diffusion barriers in the reference configuration are literature priors, and the current 4H C-face step chemistry, polytype-specific nucleation barriers, and Ce effects still require atomistic calibration.
+The wafer model is a reduced screening model. The SOS KMC is a validated reference for one-species (bilayer-unit) growth; two-species Si/C KMC is future work. The edge energy (0.6 eV) and surface diffusion length (20 nm) are priors that dominate absolute nucleation counts and need AFM or atomistic calibration. Diffusion barriers in the reference configuration are literature priors, and the current 4H C-face step chemistry, polytype-specific nucleation barriers, and Ce effects still require atomistic calibration.
 
 Ce is deliberately deferred until the clean C/Si workflow is validated. Later Ce extensions will modify adsorption, step binding, diffusion, cluster stability, and site blocking using the same CFD-to-KMC interface.
 

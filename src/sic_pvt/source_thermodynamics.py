@@ -39,6 +39,13 @@ class GraphiteBufferedSiCSource:
             species: np.array([p.mole_fraction[species] for p in self.points], dtype=float)
             for species in DOMINANT_SPECIES
         }
+        order = np.argsort(self._temperature)
+        self._inv_t = 1.0 / self._temperature[order]
+        self._log_partial = {
+            species: np.log(np.maximum(np.exp(self._log_total_pressure[order]) * self._mole_fraction[species][order], 1.0e-300))
+            for species in DOMINANT_SPECIES
+        }
+        self._log_total_sorted = self._log_total_pressure[order]
 
     @classmethod
     def from_registry(cls, registry) -> "GraphiteBufferedSiCSource":
@@ -62,21 +69,54 @@ class GraphiteBufferedSiCSource:
         ]
         return cls(points)
 
+    def _vant_hoff(self, log_values, temperature_k):
+        """Piecewise van't Hoff interpolation: ln p linear in 1/T between table points.
+
+        Interpolating ln p linearly in T (the previous behaviour) misstates
+        d ln p/dT by up to ~12 % between the 2200 K and 2473 K rows, which
+        matters because seed supersaturation is set by few-kelvin differences.
+        """
+        x = 1.0 / np.asarray(temperature_k, dtype=float)
+        # np.interp needs increasing x; 1/T decreases with T, so flip
+        return np.interp(x, self._inv_t[::-1], np.asarray(log_values)[::-1])
+
     def total_pressure_pa(self, temperature_k: float) -> float:
-        return float(np.exp(np.interp(float(temperature_k), self._temperature, self._log_total_pressure)))
+        return float(np.exp(self._vant_hoff(self._log_total_sorted, temperature_k)))
 
     def mole_fraction(self, temperature_k: float) -> dict[str, float]:
         t = float(temperature_k)
         return {species: float(np.interp(t, self._temperature, values)) for species, values in self._mole_fraction.items()}
 
-    def partial_pressure_pa(self, temperature_k: float) -> dict[str, float]:
-        p_total = self.total_pressure_pa(temperature_k)
-        return {species: p_total * frac for species, frac in self.mole_fraction(temperature_k).items()}
+    def partial_pressure_pa(self, temperature_k) -> dict:
+        """Equilibrium partial pressures over SiC + C(graphite); scalar or array T."""
+        scalar = np.ndim(temperature_k) == 0
+        out = {species: np.exp(self._vant_hoff(self._log_partial[species], temperature_k)) for species in DOMINANT_SPECIES}
+        return {k: float(v) for k, v in out.items()} if scalar else out
+
+    def carbon_carrier_pressure_pa(self, temperature_k):
+        """p_Si2C + 2 p_SiC2: the carbon-weighted carrier pressure used by Fissel/Shiramomo S_eff."""
+        p = self.partial_pressure_pa(temperature_k)
+        return p["Si2C"] + 2.0 * p["SiC2"]
+
+    def effective_supersaturation(self, local_partial_pressure_pa: dict, temperature_k):
+        """S_eff = (p_Si2C + 2 p_SiC2) / (p0_Si2C + 2 p0_SiC2) at the local surface temperature."""
+        num = np.asarray(local_partial_pressure_pa["Si2C"], dtype=float) + 2.0 * np.asarray(local_partial_pressure_pa["SiC2"], dtype=float)
+        return num / self.carbon_carrier_pressure_pa(temperature_k)
+
+    def carbon_supersaturation(self, source_temperature_k, local_temperature_k):
+        """Upper bound on S_eff: source carbon-carrier pressure over the local equilibrium value.
+
+        Growth is carbon-limited (Si is in excess), so this - not the Si ratio - is
+        the relevant open-system driving force. Transport losses reduce it; see
+        :func:`sic_pvt.surface_kinetics.transport_limited_supersaturation`.
+        """
+        return self.carbon_carrier_pressure_pa(source_temperature_k) / self.carbon_carrier_pressure_pa(local_temperature_k)
 
     def si_c_ratio(self, temperature_k: float) -> float:
         return float(np.interp(float(temperature_k), self._temperature, self._si_c_ratio))
 
     def silicon_supersaturation(self, source_temperature_k: float, local_temperature_k: float) -> float:
+        """Si-only ratio, kept for backward compatibility. Prefer :meth:`carbon_supersaturation`."""
         p_source = self.partial_pressure_pa(source_temperature_k)["Si"]
         p_local_eq = self.partial_pressure_pa(local_temperature_k)["Si"]
         return p_source / p_local_eq
