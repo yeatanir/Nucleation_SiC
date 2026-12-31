@@ -230,7 +230,7 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
 <h2>Physics</h2>
 <ul>
 <li><b>Induction:</b> a time-harmonic vector potential, ψ = r·A_φ, is solved on an r–z grid extended to three times the coil radius. Joule heat is q = ½σω²|A|². The PID sets the generator power on the control pyrometer; the coil-to-load efficiency converts that to absorbed power.</li>
-<li><b>Heat transfer:</b> implicit finite-volume conduction with temperature-dependent properties. Radiation across gas cavities is treated as an effective conductivity 4σT³ε_eff·L, where L is the gas chord through each cell, taken from the geometry. Radiation to the cold chamber uses a view factor to the nearest aperture, also found from the geometry. Felt properties include pore-gas (Knudsen) conduction and ageing by Si vapour.</li>
+<li><b>Heat transfer:</b> implicit finite-volume conduction with temperature-dependent properties. In the growth cavity, radiation is a gray, diffuse surface-to-surface exchange, with view factors ray-traced through the axisymmetric geometry. Other gas gaps use an effective conductivity 4σT³ε_eff·L, where L is the gas chord through each cell. Radiation to the cold chamber uses a view factor to the nearest aperture, also found from the geometry. Felt properties include pore-gas (Knudsen) conduction and ageing by Si vapour.</li>
 <li><b>Vapour transport:</b> Si, Si₂C and SiC₂ diffuse through argon (Chapman–Enskog diffusivities, Stefan-flow factor 1/(1 − x_v)). Hertz–Knudsen conditions apply at the source and at the crystal, with equilibrium pressures over SiC + C (Vallejos-Burgos 2026, piecewise van't Hoff). The growth rate comes from the net carbon flux.</li>
 <li><b>Si:C chemistry:</b> Hertz–Knudsen fluxes are coupled to the Si and C activities, following the Leoben 2026 PVT model. At the crystal, a_C is solved so that Si and C deposit 1:1. It is bounded by graphite (a_C = 1: carbon-inclusion risk) and by liquid Si (a_Si = 1: droplet risk). Graphite walls react toward SiC + C (they take up Si and give back carbon) and leak vapour through the porous crucible; TaC and quartz are inert.</li>
 <li><b>Seed surface:</b> the vapour supersaturation is σ_v = (p_Si₂C + 2p_SiC₂)/(equilibrium) − 1 at the local front temperature. BCF with desorption gives the terrace profile σ_s(x). Classical 2D nucleation per polytype (4H, 6H, 3C) uses a terrace–step–kink step free energy, validated against the solid-on-solid KMC in <code>sic_pvt.kmc.sos_vicinal</code>.</li>
@@ -248,7 +248,7 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
 <ul>
 <li>No gas convection in the cavity (the Péclet number is small at a few Torr). No Si loss through porous graphite walls, and no reaction with graphite (walls are inert by default; <code>process.wall_condition: "equilibrium"</code> buffers them instead).</li>
 <li>Wall sticking (0.02) and permeance (1e-3 m/s) are priors. They control how much Si the graphite consumes, and through that the front Si/C ratio.</li>
-<li>Radiation is approximated: effective conductivity in cavities and view factors to apertures, not a full surface-to-surface exchange.</li>
+<li>Full surface-to-surface radiation is applied in the growth cavity only. Other gaps use an effective conductivity, and the outside uses aperture view factors.</li>
 <li>Source evolution (graphitisation, recrystallisation) and thermal stress are not modelled yet.</li>
 </ul>
 
@@ -565,7 +565,7 @@ const MATERIALS = {
   cold: { label: 'Water-cooled metal', kind: 'cold', rho: 7900, eps: 0.3, color: '#c3c8cd', sigma: () => 0 },
   ambient: { label: 'Outside / chamber', kind: 'ambient', rho: 0, eps: 0, color: '#ffffff', sigma: () => 0 },
 };
-const THERMAL_DEFAULTS = { felt_k_scale: 0.8, felt_law: 'klein', felt_gas_fraction: 1.8, felt_pore_mm: 0.15, felt_anisotropy_r: 1, felt_anisotropy_z: 1, felt_ageing: 0, powder_porosity: 0.65, powder_grain_mm: 1, porous_plate_k_scale: 1, cavity_emissivity: 0.8, pressure_pa: 101325 };
+const THERMAL_DEFAULTS = { felt_k_scale: 0.8, felt_law: 'klein', felt_gas_fraction: 1.8, felt_pore_mm: 0.15, felt_anisotropy_r: 1, felt_anisotropy_z: 1, felt_ageing: 0, powder_porosity: 0.65, powder_grain_mm: 1, porous_plate_k_scale: 1, cavity_emissivity: 0.8, pressure_pa: 101325, cavity_radiation: 's2s', s2s_rays: 192 };
 function conductivity(key, T, o) {
   switch (key) {
     case 'graphite': return kGraph(T);
@@ -643,6 +643,95 @@ const API = { SIG, KB, RG, MATERIALS, THERMAL_DEFAULTS, conductivity, heatCapaci
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCPhys = API;
 })(typeof self !== 'undefined' ? self : this);
 
+// SiC Growth Studio — surface-to-surface radiation in the growth cavity (port of sic_pvt/reactor/radiation.py).
+(function (root) {
+'use strict';
+const PH = (typeof module !== 'undefined' && module.exports) ? require('./physics.js') : root.SiCPhys;
+const GE = (typeof module !== 'undefined' && module.exports) ? require('./geometry.js') : root.SiCGeom;
+
+function halton(i, b) { let f = 1, r = 0; while (i > 0) { f = f / b; r = r + f * (i % b); i = Math.floor(i / b); } return r; }
+
+function enclosureFaces(cav, NR, NZ, rf, zf, material, active) {
+  const faces = [];
+  [[0, 1], [0, -1], [1, 0], [-1, 0]].forEach(([dj, di], d) => {
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) {
+      if (!cav[j * NR + i]) continue; const jj = j + dj, ii = i + di;
+      if (jj < 0 || jj >= NZ || ii < 0 || ii >= NR || cav[jj * NR + ii]) continue;
+      const area = d <= 1 ? 2 * Math.PI * (d === 0 ? rf[i + 1] : rf[i]) * (zf[j + 1] - zf[j]) : Math.PI * (rf[i + 1] ** 2 - rf[i] ** 2);
+      const m = material[jj * NR + ii], eps = active[jj * NR + ii] && PH.MATERIALS[m].kind !== 'gas' ? PH.MATERIALS[m].eps : 1;
+      if (area > 0) faces.push({ j, i, jn: jj, in: ii, d, area, eps });
+    }
+  });
+  return faces;
+}
+
+function viewFactors(cav, NR, NZ, rf, zf, faces, nRays = 192, stepFrac = 0.3, maxSteps = 4000) {
+  const n = faces.length, key = new Map(), NN = NR * NZ;
+  faces.forEach((f, q) => key.set((f.j * NR + f.i) * NN + (f.jn * NR + f.in), q));
+  const counts = new Float64Array(n * n); let lost = 0;
+  const cellAt = (x, y, z) => { const r = Math.sqrt(x * x + y * y), i = GE.searchsorted(rf, r, true) - 1, j = GE.searchsorted(zf, z, true) - 1; const inside = i >= 0 && i < NR && j >= 0 && j < NZ; const ic = Math.min(NR - 1, Math.max(0, i)), jc = Math.min(NZ - 1, Math.max(0, j)); return [jc, ic, inside && cav[jc * NR + ic] === 1, inside]; };
+  for (let q = 0; q < n; q++) {
+    const f = faces[q], d = f.d, vert = d <= 1, r0 = rf[f.i], r1 = rf[f.i + 1], z0 = zf[f.j], z1 = zf[f.j + 1];
+    const nx = d === 0 ? -1 : d === 1 ? 1 : 0, nz = d === 2 ? -1 : d === 3 ? 1 : 0;
+    for (let s = 0; s < nRays; s++) {
+      const g = q * nRays + s + 1, u1 = halton(g, 2), u2 = halton(g, 3), u3 = halton(g, 5);
+      const rpos = vert ? (d === 0 ? r1 : r0) : Math.sqrt(r0 * r0 + u1 * (r1 * r1 - r0 * r0)), zpos = vert ? z0 + u1 * (z1 - z0) : (d === 2 ? z1 : z0);
+      const phi = 2 * Math.PI * u2, st = Math.sqrt(u3), ct = Math.sqrt(1 - u3);
+      const dx = vert ? nx * ct + 0 : st * Math.cos(phi), dy = vert ? st * Math.cos(phi) : st * Math.sin(phi), dz = vert ? st * Math.sin(phi) : nz * ct;
+      const x0 = rpos + nx * 1e-9, y0 = 0, zz0 = zpos + nz * 1e-9, at = t => cellAt(x0 + t * dx, y0 + t * dy, zz0 + t * dz);
+      let t = 0, c = at(0), h = stepFrac * Math.min(rf[c[1] + 1] - rf[c[1]], zf[c[0] + 1] - zf[c[0]]), hit = -1, done = false;
+      for (let k = 0; k < maxSteps && !done; k++) {
+        const tn = t + h, cn = at(tn);
+        if (cn[2]) { t = tn; h = stepFrac * Math.min(rf[cn[1] + 1] - rf[cn[1]], zf[cn[0] + 1] - zf[cn[0]]); continue; }
+        done = true; let a = at(t), b = cn, ok = cn[3];
+        if (ok && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) !== 1) {
+          let lo = t, hi = tn; for (let it = 0; it < 14; it++) { const mid = 0.5 * (lo + hi); if (at(mid)[2]) lo = mid; else hi = mid; }
+          a = at(lo); b = at(hi); ok = b[3];
+        }
+        if (!ok) break;
+        const A = a[0] * NR + a[1], B = b[0] * NR + b[1]; let qq = key.get(A * NN + B);
+        if (qq === undefined && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 2) for (const C of [a[0] * NR + b[1], b[0] * NR + a[1]]) { const v = key.get(A * NN + C); if (v !== undefined && qq === undefined) qq = v; }
+        if (qq !== undefined) hit = qq;
+      }
+      if (hit >= 0) counts[q * n + hit] += 1; else lost++;
+    }
+  }
+  for (let k = 0; k < counts.length; k++) counts[k] /= nRays;
+  return { F: counts, lost: lost / (n * nRays) };
+}
+
+function solveDense(A, B, n) {   // A X = B (n×n, row-major), partial pivoting; returns X
+  const M = Float64Array.from(A), X = Float64Array.from(B);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r * n + c]) > Math.abs(M[p * n + c])) p = r;
+    if (p !== c) for (let k = 0; k < n; k++) { let t = M[c * n + k]; M[c * n + k] = M[p * n + k]; M[p * n + k] = t; t = X[c * n + k]; X[c * n + k] = X[p * n + k]; X[p * n + k] = t; }
+    const d = M[c * n + c];
+    for (let r = c + 1; r < n; r++) { const f = M[r * n + c] / d; if (f === 0) continue; for (let k = c; k < n; k++) M[r * n + k] -= f * M[c * n + k]; for (let k = 0; k < n; k++) X[r * n + k] -= f * X[c * n + k]; }
+  }
+  for (let c = n - 1; c >= 0; c--) { const d = M[c * n + c]; for (let k = 0; k < n; k++) { let v = X[c * n + k]; for (let r = c + 1; r < n; r++) v -= M[c * n + r] * X[r * n + k]; X[c * n + k] = v / d; } }
+  return X;
+}
+
+function buildEnclosure(cav, NR, NZ, rf, zf, material, active, nRays = 192) {
+  const faces = enclosureFaces(cav, NR, NZ, rf, zf, material, active), n = faces.length; if (n < 3) return null;
+  const { F, lost } = viewFactors(cav, NR, NZ, rf, zf, faces, nRays), A = faces.map(f => f.area), E = faces.map(f => Math.min(1, Math.max(1e-6, f.eps)));
+  const G = new Float64Array(n * n), target = new Float64Array(n), dv = new Float64Array(n).fill(1), Fr = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) { let row = 0; for (let j = 0; j < n; j++) { row += F[i * n + j]; G[i * n + j] = 0.5 * (A[i] * F[i * n + j] + A[j] * F[j * n + i]); } target[i] = A[i] * row; }
+  for (let it = 0; it < 40; it++) { const nd = new Float64Array(n); for (let i = 0; i < n; i++) { let gd = 0; for (let j = 0; j < n; j++) gd += G[i * n + j] * dv[j]; const row = dv[i] * gd; nd[i] = dv[i] * Math.sqrt(row > 0 ? target[i] / Math.max(row, 1e-300) : 1); } dv.set(nd); }
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) Fr[i * n + j] = dv[i] * G[i * n + j] * dv[j] / A[i];
+  const L = new Float64Array(n * n), R = new Float64Array(n * n);   // L = I − (I − E)F, R = E
+  for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) L[i * n + j] = (i === j ? 1 : 0) - (1 - E[i]) * Fr[i * n + j]; R[i * n + i] = E[i]; }
+  const Y = solveDense(L, R, n), S = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { let v = 0; for (let k = 0; k < n; k++) v += ((i === k ? 1 : 0) - Fr[i * n + k]) * Y[k * n + j]; S[i * n + j] = i === j ? 0 : -A[i] * v; }
+  const N = NR * NZ, owner = faces.map(f => f.jn * NR + f.in), agg = new Map();
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const v = Math.max(0, 0.5 * (S[i * n + j] + S[j * n + i])); if (v > 0 && owner[i] !== owner[j]) { const lo = Math.min(owner[i], owner[j]), hi = Math.max(owner[i], owner[j]), k = lo * (N + 1) + hi; agg.set(k, (agg.get(k) || 0) + v); } }
+  const keys = [...agg.keys()].sort((x, y) => x - y);
+  return { faces, lost, links: { a: Int32Array.from(keys, k => Math.floor(k / (N + 1))), b: Int32Array.from(keys, k => k % (N + 1)), c: Float64Array.from(keys, k => agg.get(k)) } };
+}
+const API = { halton, enclosureFaces, viewFactors, buildEnclosure };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCRad = API;
+})(typeof self !== 'undefined' ? self : this);
+
 // SiC Growth Studio — induction heating + transient furnace heat transfer on any resolved furnace.
 // Port of sic_pvt/reactor/{induction,thermal}.py. Linear algebra: banded complex LDLᵀ (induction) and
 // PCG with a lagged banded-Cholesky preconditioner (heat), both on the structured r–z grid.
@@ -650,6 +739,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 'use strict';
 const PH = (typeof module !== 'undefined' && module.exports) ? require('./physics.js') : root.SiCPhys;
 const GE = (typeof module !== 'undefined' && module.exports) ? require('./geometry.js') : root.SiCGeom;
+const RA = (typeof module !== 'undefined' && module.exports) ? require('./radiation.js') : root.SiCRad;
 const { SIG, MATERIALS } = PH;
 const MU0 = 4e-7 * Math.PI;
 
@@ -779,6 +869,12 @@ function refreshGeometry(c) {
   for (let j = 0; j < NZ; j++) { let i = 0; while (i < NR) { if (!c.gas[j * NR + i]) { i++; continue; } const s = i; while (i < NR && c.gas[j * NR + i]) i++; const w = c.rf[i] - c.rf[s]; for (let q = s; q < i; q++) c.Lr[j * NR + q] = s === 0 ? 2 * w : w; } }
   for (let i = 0; i < NR; i++) { let j = 0; while (j < NZ) { if (!c.gas[j * NR + i]) { j++; continue; } const s = j; while (j < NZ && c.gas[j * NR + i]) j++; const h = c.zf[j] - c.zf[s]; for (let q = s; q < j; q++) c.Lz[q * NR + i] = h; } }
   c.exterior = exteriorFaces(c);
+  c.s2sCav = new Uint8Array(N); c.enclosure = null;
+  const opt = Object.assign({}, PH.THERMAL_DEFAULTS, c.spec.thermal || {});
+  if ((opt.cavity_radiation || 's2s') === 's2s') {
+    const cav = new Uint8Array(N); let any = false; for (let k = 0; k < N; k++) if (cs.role[k] === 'growth_cavity' && c.gas[k]) { cav[k] = 1; any = true; }
+    if (any) { c.enclosure = RA.buildEnclosure(cav, NR, NZ, c.rf, c.zf, cs.material, c.active, opt.s2s_rays || 192); if (c.enclosure) c.s2sCav = cav; }
+  }
 }
 function march(c, j, i, d) {
   const { NZ, NR, outside: out, rf, zf } = c; let Fmin = 1;
@@ -843,7 +939,7 @@ function createFurnace(spec, cs) {
   const T = new Float64Array(N); F.T = T;
   const kr = new Float64Array(N), kz = new Float64Array(N), C = new Float64Array(N), Dg = new Float64Array(N), GEa = new Float64Array(N), GNa = new Float64Array(N), rhs = new Float64Array(N);
   const band = new Float64Array(N * (W + 1)), rr = new Float64Array(N), zz = new Float64Array(N), pp = new Float64Array(N), Ap = new Float64Array(N);
-  let factAge = 1e9, factDt = -1; F.stats = { factorizations: 0, iters: 0 };
+  let factAge = 1e9, factDt = -1, linkG = null; F.stats = { factorizations: 0, iters: 0 };
   F.reset = function (T0 = 300) { T.fill(T0); for (let k = 0; k < N; k++) if (c.cold[k]) T[k] = F.Tcold; F.t = 0; F.P = 0; F.I = 0; F.deg = 0; F.pressure = recipeAt(F.recipe, 0).P; F.hist = []; F.indT = null; F.Ts = null; F.updateInduction(true); };
   F.updateInduction = function (force) {
     let s = 0, n = 0; for (let k = 0; k < N; k++) if (c.active[k] && (cs.material[k] === 'graphite' || cs.material[k] === 'porous_graphite' || cs.material[k] === 'tac')) { s += T[k]; n++; }
@@ -858,7 +954,7 @@ function createFurnace(spec, cs) {
       const m = cs.material[k], t = T[k], kk = PH.conductivity(m, t, o);
       kr[k] = kk; kz[k] = kk;
       if (m === 'graphite_felt' || m === 'rigid_felt') { kr[k] *= o.felt_anisotropy_r; kz[k] *= o.felt_anisotropy_z; }
-      if (c.gas[k]) { const rad = 4 * SIG * t * t * t * fe; kr[k] += rad * c.Lr[k]; kz[k] += rad * c.Lz[k]; }
+      if (c.gas[k] && !c.s2sCav[k]) { const rad = 4 * SIG * t * t * t * fe; kr[k] += rad * c.Lr[k]; kz[k] += rad * c.Lz[k]; }
       C[k] = MATERIALS[m].rho * PH.heatCapacity(m, t) * c.vol[k];
     }
   }
@@ -878,6 +974,13 @@ function createFurnace(spec, cs) {
       const Ts0 = F.Ts[q], q0 = f.eps * f.F * SIG * (Ts0 ** 4 - Ta ** 4) + hconv * (Ts0 - Ta), hp = 4 * f.eps * f.F * SIG * Ts0 ** 3 + hconv + 1e-12;
       Dg[f.k] += f.area * hp / (1 + hp * R1); rhs[f.k] += f.area * (hp * Ts0 - q0) / (1 + hp * R1);
     });
+    linkG = null;
+    if (c.enclosure) {
+      const L = c.enclosure.links; linkG = new Float64Array(L.c.length);
+      for (let q = 0; q < L.c.length; q++) { const a = L.a[q], b = L.b[q], ta = T[a], tb = T[b], G = L.c[q] * SIG * (ta * ta + tb * tb) * (ta + tb); linkG[q] = G;
+        const aa = c.active[a], bb = c.active[b];
+        if (aa && bb) { Dg[a] += G; Dg[b] += G; } else if (aa) { Dg[a] += G; rhs[a] += G * T[b]; linkG[q] = 0; } else if (bb) { Dg[b] += G; rhs[b] += G * T[a]; linkG[q] = 0; } else linkG[q] = 0; }
+    }
     for (let k = 0; k < N; k++) {
       if (!c.active[k]) { Dg[k] = 1; rhs[k] = T[k]; continue; }
       const cv = dt ? C[k] / dt : 0; Dg[k] += cv; rhs[k] += cv * T[k] + F.P * F.ind.weights[k];
@@ -899,7 +1002,8 @@ function createFurnace(spec, cs) {
     for (let k = 0; k < N; k++) { const row = k * (W + 1); let v = src[k]; for (let q = Math.max(0, k - W); q < k; q++) v -= band[row + (k - q)] * dst[q]; dst[k] = v / band[row]; }
     for (let k = N - 1; k >= 0; k--) { let v = dst[k]; for (let i = k + 1; i <= Math.min(N - 1, k + W); i++) v -= band[i * (W + 1) + (i - k)] * dst[i]; dst[k] = v / band[k * (W + 1)]; }
   }
-  function matvec(x, y) { for (let k = 0; k < N; k++) { const i = k % NR; let v = Dg[k] * x[k]; if (i > 0) v -= GEa[k - 1] * x[k - 1]; if (i < NR - 1) v -= GEa[k] * x[k + 1]; if (k >= NR) v -= GNa[k - NR] * x[k - NR]; if (k < N - NR) v -= GNa[k] * x[k + NR]; y[k] = v; } }
+  function matvec(x, y) { for (let k = 0; k < N; k++) { const i = k % NR; let v = Dg[k] * x[k]; if (i > 0) v -= GEa[k - 1] * x[k - 1]; if (i < NR - 1) v -= GEa[k] * x[k + 1]; if (k >= NR) v -= GNa[k - NR] * x[k - NR]; if (k < N - NR) v -= GNa[k] * x[k + NR]; y[k] = v; }
+    if (linkG) { const L = c.enclosure.links; for (let q = 0; q < linkG.length; q++) { const G = linkG[q]; if (!G) continue; y[L.a[q]] -= G * x[L.b[q]]; y[L.b[q]] -= G * x[L.a[q]]; } } }
   F.step = function (dt) {
     assemble(dt);
     const ratio = factDt > 0 && dt ? Math.max(dt / factDt, factDt / dt) : 1e9;
@@ -1001,12 +1105,12 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) { const k = j * NR + i; if (!cav[k]) continue; const jj = j + dj, ii = i + di; if (jj < 0 || jj >= NZ || ii < 0 || ii >= NR) continue; const kk = jj * NR + ii; if (cav[kk]) continue;
       const kind = srcCell(kk) ? 0 : xtal(kk) ? 1 : wallOk(kk) ? 2 : -1; if (kind < 0 || (kind === 2 && wallMode === 'inert')) continue;
       const area = d <= 1 ? 2 * Math.PI * (d === 0 ? c.rf[i + 1] : c.rf[i]) * c.dz[j] : Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2), half = d <= 1 ? c.dr[i] / 2 : c.dz[j] / 2, Ts = T[kk], pe = PH.peq(Ts);
-      const f = { k, j, i, d, kind, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: kind === 1 ? pe.Si / pSiLiq(Ts) : 1, aC: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
+      const f = { k, j, i, d, kind, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: kind === 1 ? pe.Si / pSiLiq(Ts) : 1, aC: 1, xW: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
       SPECIES.forEach((s, q) => { const kHK = 1 / Math.sqrt(2 * Math.PI * PH.MOLAR[s] * PH.RG * Ts); f.GR[q] = (kind === 2 ? aWall : a) * kHK; f.GL[q] = kind === 2 ? kLeak / (PH.RG * Ts) : 0; });
       faces.push(f); }
   const xEq = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (cav[k]) { const pe = PH.peq(T[k]); xEq[k] = Math.min(0.9, Math.max(0, (pe.Si + pe.Si2C + pe.SiC2) / P)); }
   let xv = Float64Array.from(xEq); const st = F._transportState;
-  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); } for (let k = 0; k < c.N; k++) if (cav[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
+  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); const w = st.xW ? st.xW.get(`${f.j},${f.i},${f.d}`) : undefined; f.xW = Math.min(1, Math.max(1e-12, w ?? 1)); } for (let k = 0; k < c.N; k++) if (cav[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
   const nr = i1 - i0 + 1, nz = j1 - j0 + 1, n = nr * nz, W = nr, sub = (j, i) => (j - j0) * nr + (i - i0);
   const p = {}; let it = 0;
   const solveSpecies = () => SPECIES.forEach((s, q) => {
@@ -1015,7 +1119,7 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NR + i, u = sub(j, i); if (!cav[k]) { A[u * (W + 1)] = 1; continue; }
         if (i < i1 && cav[k + 1]) { const G = 2 * Math.PI * c.rf[i + 1] * c.dz[j] / (c.dr[i] / (2 * g[k]) + c.dr[i + 1] / (2 * g[k + 1])); A[u * (W + 1)] += G; A[(u + 1) * (W + 1)] += G; A[(u + 1) * (W + 1) + 1] -= G; }
         if (j < j1 && cav[k + NR]) { const G = Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2) / (c.dz[j] / (2 * g[k]) + c.dz[j + 1] / (2 * g[k + NR])); A[u * (W + 1)] += G; A[(u + nr) * (W + 1)] += G; A[(u + nr) * (W + 1) + nr] -= G; } }
-      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : 1), u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * ps / den; }
+      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * ps / den; }
       for (let u = 0; u < n; u++) A[u * (W + 1)] += 1e-30;
       bandChol(A, n, W); const x = bandSolve(A, n, W, rhs);
       const fld = new Float64Array(c.N).fill(NaN); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (cav[j * NR + i]) fld[j * NR + i] = x[sub(j, i)];
@@ -1026,14 +1130,15 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
     let dx = 0; for (let k = 0; k < c.N; k++) if (cav[k]) { const xn = Math.min(0.9, Math.max(0, (p.Si[k] + p.Si2C[k] + p.SiC2[k]) / P)); dx = Math.max(dx, Math.abs(xn - xv[k])); xv[k] = 0.5 * xv[k] + 0.5 * xn; }
     let da = 0;
     if (stoich) for (const f of faces) if (f.kind === 1) { const an = stoichAC(f), la = 0.3 * Math.log(f.aC) + 0.7 * Math.log(an); da = Math.max(da, Math.abs(la - Math.log(f.aC))); f.aC = Math.exp(la); }
+    for (const f of faces) if (f.kind === 2) { const xn = wallXSi(f), lw = 0.3 * Math.log(f.xW) + 0.7 * Math.log(xn); da = Math.max(da, Math.abs(lw - Math.log(f.xW))); f.xW = Math.exp(lw); }
     if (it >= 3 && dx < tol && da < tol) break;
   }
   solveSpecies();   // final pass consistent with the converged a_C and x_v
-  F._transportState = { aC: new Map(faces.filter(f => f.kind === 1).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xv: Float64Array.from(xv), P };
+  F._transportState = { aC: new Map(faces.filter(f => f.kind === 1).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xW: new Map(faces.filter(f => f.kind === 2).map(f => [`${f.j},${f.i},${f.d}`, f.xW])), xv: Float64Array.from(xv), P };
   const budget = { Si: { source: 0, crystal: 0, wall: 0, leak: 0 }, C: { source: 0, crystal: 0, wall: 0, leak: 0 } }, front = [];
   for (const f of faces) {
     const pf = {}, Jw = {}; let jsi = 0, jc = 0, lsi = 0, lc = 0;
-    SPECIES.forEach((s, q) => { const ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : 1), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
+    SPECIES.forEach((s, q) => { const ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
     const key = f.kind === 0 ? 'source' : f.kind === 1 ? 'crystal' : 'wall', sg = f.kind === 0 ? -1 : 1;
     budget.Si[key] += sg * jsi * f.area; budget.C[key] += sg * jc * f.area; if (f.kind === 2) { budget.Si.leak += lsi * f.area; budget.C.leak += lc * f.area; }
     if (f.kind === 1 && f.d === 2) {
@@ -1049,6 +1154,13 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
   let dzm = 0; for (let j = 0; j < NZ; j++) dzm += c.dz[j]; dzm /= NZ;
   const Ra = rayleighAr(ts / nc, tmax - tmin, c.zc[jhi] - c.zc[jlo] + dzm, P);
   return { p, front, source_flux_mol_s: budget.C.source, deposit_flux_mol_s: budget.C.crystal, balance: budget, rayleigh: Ra, iterations: it };
+}
+function wallXSi(f) {   // bare graphite: zero net Si exchange; x = 1 (SiC + C) where Si would deposit
+  const S_ = [1, 2, 1], Aq = [0, 1, 2].map(q => f.GR[q] * f.gi[q] * f.pc[q] / (f.gi[q] + f.GR[q] + f.GL[q])), Bq = [0, 1, 2].map(q => f.GR[q] * (f.gi[q] + f.GL[q]) * f.peq[q] / (f.gi[q] + f.GR[q] + f.GL[q]));
+  const fn = x => { let s = 0; for (let q = 0; q < 3; q++) s += (Aq[q] - Bq[q] * x ** S_[q]) * S_[q]; return s; };
+  if (fn(1) >= 0) return 1;
+  let lo = Math.log(1e-12), hi = 0; for (let k = 0; k < 60; k++) { const m = 0.5 * (lo + hi); if (fn(Math.exp(m)) > 0) lo = m; else hi = m; }
+  return Math.exp(0.5 * (lo + hi));
 }
 function stoichAC(f) {
   const Wt = [0, 1, 2].map(q => f.gi[q] * f.GR[q] / (f.gi[q] + f.GR[q])), D = [1, 1, -1], E = [-1, -1, 1];
@@ -1446,7 +1558,7 @@ const MATERIALS = {
   cold: { label: 'Water-cooled metal', kind: 'cold', rho: 7900, eps: 0.3, color: '#c3c8cd', sigma: () => 0 },
   ambient: { label: 'Outside / chamber', kind: 'ambient', rho: 0, eps: 0, color: '#ffffff', sigma: () => 0 },
 };
-const THERMAL_DEFAULTS = { felt_k_scale: 0.8, felt_law: 'klein', felt_gas_fraction: 1.8, felt_pore_mm: 0.15, felt_anisotropy_r: 1, felt_anisotropy_z: 1, felt_ageing: 0, powder_porosity: 0.65, powder_grain_mm: 1, porous_plate_k_scale: 1, cavity_emissivity: 0.8, pressure_pa: 101325 };
+const THERMAL_DEFAULTS = { felt_k_scale: 0.8, felt_law: 'klein', felt_gas_fraction: 1.8, felt_pore_mm: 0.15, felt_anisotropy_r: 1, felt_anisotropy_z: 1, felt_ageing: 0, powder_porosity: 0.65, powder_grain_mm: 1, porous_plate_k_scale: 1, cavity_emissivity: 0.8, pressure_pa: 101325, cavity_radiation: 's2s', s2s_rays: 192 };
 function conductivity(key, T, o) {
   switch (key) {
     case 'graphite': return kGraph(T);
@@ -1524,6 +1636,95 @@ const API = { SIG, KB, RG, MATERIALS, THERMAL_DEFAULTS, conductivity, heatCapaci
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCPhys = API;
 })(typeof self !== 'undefined' ? self : this);
 
+// SiC Growth Studio — surface-to-surface radiation in the growth cavity (port of sic_pvt/reactor/radiation.py).
+(function (root) {
+'use strict';
+const PH = (typeof module !== 'undefined' && module.exports) ? require('./physics.js') : root.SiCPhys;
+const GE = (typeof module !== 'undefined' && module.exports) ? require('./geometry.js') : root.SiCGeom;
+
+function halton(i, b) { let f = 1, r = 0; while (i > 0) { f = f / b; r = r + f * (i % b); i = Math.floor(i / b); } return r; }
+
+function enclosureFaces(cav, NR, NZ, rf, zf, material, active) {
+  const faces = [];
+  [[0, 1], [0, -1], [1, 0], [-1, 0]].forEach(([dj, di], d) => {
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) {
+      if (!cav[j * NR + i]) continue; const jj = j + dj, ii = i + di;
+      if (jj < 0 || jj >= NZ || ii < 0 || ii >= NR || cav[jj * NR + ii]) continue;
+      const area = d <= 1 ? 2 * Math.PI * (d === 0 ? rf[i + 1] : rf[i]) * (zf[j + 1] - zf[j]) : Math.PI * (rf[i + 1] ** 2 - rf[i] ** 2);
+      const m = material[jj * NR + ii], eps = active[jj * NR + ii] && PH.MATERIALS[m].kind !== 'gas' ? PH.MATERIALS[m].eps : 1;
+      if (area > 0) faces.push({ j, i, jn: jj, in: ii, d, area, eps });
+    }
+  });
+  return faces;
+}
+
+function viewFactors(cav, NR, NZ, rf, zf, faces, nRays = 192, stepFrac = 0.3, maxSteps = 4000) {
+  const n = faces.length, key = new Map(), NN = NR * NZ;
+  faces.forEach((f, q) => key.set((f.j * NR + f.i) * NN + (f.jn * NR + f.in), q));
+  const counts = new Float64Array(n * n); let lost = 0;
+  const cellAt = (x, y, z) => { const r = Math.sqrt(x * x + y * y), i = GE.searchsorted(rf, r, true) - 1, j = GE.searchsorted(zf, z, true) - 1; const inside = i >= 0 && i < NR && j >= 0 && j < NZ; const ic = Math.min(NR - 1, Math.max(0, i)), jc = Math.min(NZ - 1, Math.max(0, j)); return [jc, ic, inside && cav[jc * NR + ic] === 1, inside]; };
+  for (let q = 0; q < n; q++) {
+    const f = faces[q], d = f.d, vert = d <= 1, r0 = rf[f.i], r1 = rf[f.i + 1], z0 = zf[f.j], z1 = zf[f.j + 1];
+    const nx = d === 0 ? -1 : d === 1 ? 1 : 0, nz = d === 2 ? -1 : d === 3 ? 1 : 0;
+    for (let s = 0; s < nRays; s++) {
+      const g = q * nRays + s + 1, u1 = halton(g, 2), u2 = halton(g, 3), u3 = halton(g, 5);
+      const rpos = vert ? (d === 0 ? r1 : r0) : Math.sqrt(r0 * r0 + u1 * (r1 * r1 - r0 * r0)), zpos = vert ? z0 + u1 * (z1 - z0) : (d === 2 ? z1 : z0);
+      const phi = 2 * Math.PI * u2, st = Math.sqrt(u3), ct = Math.sqrt(1 - u3);
+      const dx = vert ? nx * ct + 0 : st * Math.cos(phi), dy = vert ? st * Math.cos(phi) : st * Math.sin(phi), dz = vert ? st * Math.sin(phi) : nz * ct;
+      const x0 = rpos + nx * 1e-9, y0 = 0, zz0 = zpos + nz * 1e-9, at = t => cellAt(x0 + t * dx, y0 + t * dy, zz0 + t * dz);
+      let t = 0, c = at(0), h = stepFrac * Math.min(rf[c[1] + 1] - rf[c[1]], zf[c[0] + 1] - zf[c[0]]), hit = -1, done = false;
+      for (let k = 0; k < maxSteps && !done; k++) {
+        const tn = t + h, cn = at(tn);
+        if (cn[2]) { t = tn; h = stepFrac * Math.min(rf[cn[1] + 1] - rf[cn[1]], zf[cn[0] + 1] - zf[cn[0]]); continue; }
+        done = true; let a = at(t), b = cn, ok = cn[3];
+        if (ok && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) !== 1) {
+          let lo = t, hi = tn; for (let it = 0; it < 14; it++) { const mid = 0.5 * (lo + hi); if (at(mid)[2]) lo = mid; else hi = mid; }
+          a = at(lo); b = at(hi); ok = b[3];
+        }
+        if (!ok) break;
+        const A = a[0] * NR + a[1], B = b[0] * NR + b[1]; let qq = key.get(A * NN + B);
+        if (qq === undefined && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 2) for (const C of [a[0] * NR + b[1], b[0] * NR + a[1]]) { const v = key.get(A * NN + C); if (v !== undefined && qq === undefined) qq = v; }
+        if (qq !== undefined) hit = qq;
+      }
+      if (hit >= 0) counts[q * n + hit] += 1; else lost++;
+    }
+  }
+  for (let k = 0; k < counts.length; k++) counts[k] /= nRays;
+  return { F: counts, lost: lost / (n * nRays) };
+}
+
+function solveDense(A, B, n) {   // A X = B (n×n, row-major), partial pivoting; returns X
+  const M = Float64Array.from(A), X = Float64Array.from(B);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r * n + c]) > Math.abs(M[p * n + c])) p = r;
+    if (p !== c) for (let k = 0; k < n; k++) { let t = M[c * n + k]; M[c * n + k] = M[p * n + k]; M[p * n + k] = t; t = X[c * n + k]; X[c * n + k] = X[p * n + k]; X[p * n + k] = t; }
+    const d = M[c * n + c];
+    for (let r = c + 1; r < n; r++) { const f = M[r * n + c] / d; if (f === 0) continue; for (let k = c; k < n; k++) M[r * n + k] -= f * M[c * n + k]; for (let k = 0; k < n; k++) X[r * n + k] -= f * X[c * n + k]; }
+  }
+  for (let c = n - 1; c >= 0; c--) { const d = M[c * n + c]; for (let k = 0; k < n; k++) { let v = X[c * n + k]; for (let r = c + 1; r < n; r++) v -= M[c * n + r] * X[r * n + k]; X[c * n + k] = v / d; } }
+  return X;
+}
+
+function buildEnclosure(cav, NR, NZ, rf, zf, material, active, nRays = 192) {
+  const faces = enclosureFaces(cav, NR, NZ, rf, zf, material, active), n = faces.length; if (n < 3) return null;
+  const { F, lost } = viewFactors(cav, NR, NZ, rf, zf, faces, nRays), A = faces.map(f => f.area), E = faces.map(f => Math.min(1, Math.max(1e-6, f.eps)));
+  const G = new Float64Array(n * n), target = new Float64Array(n), dv = new Float64Array(n).fill(1), Fr = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) { let row = 0; for (let j = 0; j < n; j++) { row += F[i * n + j]; G[i * n + j] = 0.5 * (A[i] * F[i * n + j] + A[j] * F[j * n + i]); } target[i] = A[i] * row; }
+  for (let it = 0; it < 40; it++) { const nd = new Float64Array(n); for (let i = 0; i < n; i++) { let gd = 0; for (let j = 0; j < n; j++) gd += G[i * n + j] * dv[j]; const row = dv[i] * gd; nd[i] = dv[i] * Math.sqrt(row > 0 ? target[i] / Math.max(row, 1e-300) : 1); } dv.set(nd); }
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) Fr[i * n + j] = dv[i] * G[i * n + j] * dv[j] / A[i];
+  const L = new Float64Array(n * n), R = new Float64Array(n * n);   // L = I − (I − E)F, R = E
+  for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) L[i * n + j] = (i === j ? 1 : 0) - (1 - E[i]) * Fr[i * n + j]; R[i * n + i] = E[i]; }
+  const Y = solveDense(L, R, n), S = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { let v = 0; for (let k = 0; k < n; k++) v += ((i === k ? 1 : 0) - Fr[i * n + k]) * Y[k * n + j]; S[i * n + j] = i === j ? 0 : -A[i] * v; }
+  const N = NR * NZ, owner = faces.map(f => f.jn * NR + f.in), agg = new Map();
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const v = Math.max(0, 0.5 * (S[i * n + j] + S[j * n + i])); if (v > 0 && owner[i] !== owner[j]) { const lo = Math.min(owner[i], owner[j]), hi = Math.max(owner[i], owner[j]), k = lo * (N + 1) + hi; agg.set(k, (agg.get(k) || 0) + v); } }
+  const keys = [...agg.keys()].sort((x, y) => x - y);
+  return { faces, lost, links: { a: Int32Array.from(keys, k => Math.floor(k / (N + 1))), b: Int32Array.from(keys, k => k % (N + 1)), c: Float64Array.from(keys, k => agg.get(k)) } };
+}
+const API = { halton, enclosureFaces, viewFactors, buildEnclosure };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCRad = API;
+})(typeof self !== 'undefined' ? self : this);
+
 // SiC Growth Studio — induction heating + transient furnace heat transfer on any resolved furnace.
 // Port of sic_pvt/reactor/{induction,thermal}.py. Linear algebra: banded complex LDLᵀ (induction) and
 // PCG with a lagged banded-Cholesky preconditioner (heat), both on the structured r–z grid.
@@ -1531,6 +1732,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 'use strict';
 const PH = (typeof module !== 'undefined' && module.exports) ? require('./physics.js') : root.SiCPhys;
 const GE = (typeof module !== 'undefined' && module.exports) ? require('./geometry.js') : root.SiCGeom;
+const RA = (typeof module !== 'undefined' && module.exports) ? require('./radiation.js') : root.SiCRad;
 const { SIG, MATERIALS } = PH;
 const MU0 = 4e-7 * Math.PI;
 
@@ -1660,6 +1862,12 @@ function refreshGeometry(c) {
   for (let j = 0; j < NZ; j++) { let i = 0; while (i < NR) { if (!c.gas[j * NR + i]) { i++; continue; } const s = i; while (i < NR && c.gas[j * NR + i]) i++; const w = c.rf[i] - c.rf[s]; for (let q = s; q < i; q++) c.Lr[j * NR + q] = s === 0 ? 2 * w : w; } }
   for (let i = 0; i < NR; i++) { let j = 0; while (j < NZ) { if (!c.gas[j * NR + i]) { j++; continue; } const s = j; while (j < NZ && c.gas[j * NR + i]) j++; const h = c.zf[j] - c.zf[s]; for (let q = s; q < j; q++) c.Lz[q * NR + i] = h; } }
   c.exterior = exteriorFaces(c);
+  c.s2sCav = new Uint8Array(N); c.enclosure = null;
+  const opt = Object.assign({}, PH.THERMAL_DEFAULTS, c.spec.thermal || {});
+  if ((opt.cavity_radiation || 's2s') === 's2s') {
+    const cav = new Uint8Array(N); let any = false; for (let k = 0; k < N; k++) if (cs.role[k] === 'growth_cavity' && c.gas[k]) { cav[k] = 1; any = true; }
+    if (any) { c.enclosure = RA.buildEnclosure(cav, NR, NZ, c.rf, c.zf, cs.material, c.active, opt.s2s_rays || 192); if (c.enclosure) c.s2sCav = cav; }
+  }
 }
 function march(c, j, i, d) {
   const { NZ, NR, outside: out, rf, zf } = c; let Fmin = 1;
@@ -1724,7 +1932,7 @@ function createFurnace(spec, cs) {
   const T = new Float64Array(N); F.T = T;
   const kr = new Float64Array(N), kz = new Float64Array(N), C = new Float64Array(N), Dg = new Float64Array(N), GEa = new Float64Array(N), GNa = new Float64Array(N), rhs = new Float64Array(N);
   const band = new Float64Array(N * (W + 1)), rr = new Float64Array(N), zz = new Float64Array(N), pp = new Float64Array(N), Ap = new Float64Array(N);
-  let factAge = 1e9, factDt = -1; F.stats = { factorizations: 0, iters: 0 };
+  let factAge = 1e9, factDt = -1, linkG = null; F.stats = { factorizations: 0, iters: 0 };
   F.reset = function (T0 = 300) { T.fill(T0); for (let k = 0; k < N; k++) if (c.cold[k]) T[k] = F.Tcold; F.t = 0; F.P = 0; F.I = 0; F.deg = 0; F.pressure = recipeAt(F.recipe, 0).P; F.hist = []; F.indT = null; F.Ts = null; F.updateInduction(true); };
   F.updateInduction = function (force) {
     let s = 0, n = 0; for (let k = 0; k < N; k++) if (c.active[k] && (cs.material[k] === 'graphite' || cs.material[k] === 'porous_graphite' || cs.material[k] === 'tac')) { s += T[k]; n++; }
@@ -1739,7 +1947,7 @@ function createFurnace(spec, cs) {
       const m = cs.material[k], t = T[k], kk = PH.conductivity(m, t, o);
       kr[k] = kk; kz[k] = kk;
       if (m === 'graphite_felt' || m === 'rigid_felt') { kr[k] *= o.felt_anisotropy_r; kz[k] *= o.felt_anisotropy_z; }
-      if (c.gas[k]) { const rad = 4 * SIG * t * t * t * fe; kr[k] += rad * c.Lr[k]; kz[k] += rad * c.Lz[k]; }
+      if (c.gas[k] && !c.s2sCav[k]) { const rad = 4 * SIG * t * t * t * fe; kr[k] += rad * c.Lr[k]; kz[k] += rad * c.Lz[k]; }
       C[k] = MATERIALS[m].rho * PH.heatCapacity(m, t) * c.vol[k];
     }
   }
@@ -1759,6 +1967,13 @@ function createFurnace(spec, cs) {
       const Ts0 = F.Ts[q], q0 = f.eps * f.F * SIG * (Ts0 ** 4 - Ta ** 4) + hconv * (Ts0 - Ta), hp = 4 * f.eps * f.F * SIG * Ts0 ** 3 + hconv + 1e-12;
       Dg[f.k] += f.area * hp / (1 + hp * R1); rhs[f.k] += f.area * (hp * Ts0 - q0) / (1 + hp * R1);
     });
+    linkG = null;
+    if (c.enclosure) {
+      const L = c.enclosure.links; linkG = new Float64Array(L.c.length);
+      for (let q = 0; q < L.c.length; q++) { const a = L.a[q], b = L.b[q], ta = T[a], tb = T[b], G = L.c[q] * SIG * (ta * ta + tb * tb) * (ta + tb); linkG[q] = G;
+        const aa = c.active[a], bb = c.active[b];
+        if (aa && bb) { Dg[a] += G; Dg[b] += G; } else if (aa) { Dg[a] += G; rhs[a] += G * T[b]; linkG[q] = 0; } else if (bb) { Dg[b] += G; rhs[b] += G * T[a]; linkG[q] = 0; } else linkG[q] = 0; }
+    }
     for (let k = 0; k < N; k++) {
       if (!c.active[k]) { Dg[k] = 1; rhs[k] = T[k]; continue; }
       const cv = dt ? C[k] / dt : 0; Dg[k] += cv; rhs[k] += cv * T[k] + F.P * F.ind.weights[k];
@@ -1780,7 +1995,8 @@ function createFurnace(spec, cs) {
     for (let k = 0; k < N; k++) { const row = k * (W + 1); let v = src[k]; for (let q = Math.max(0, k - W); q < k; q++) v -= band[row + (k - q)] * dst[q]; dst[k] = v / band[row]; }
     for (let k = N - 1; k >= 0; k--) { let v = dst[k]; for (let i = k + 1; i <= Math.min(N - 1, k + W); i++) v -= band[i * (W + 1) + (i - k)] * dst[i]; dst[k] = v / band[k * (W + 1)]; }
   }
-  function matvec(x, y) { for (let k = 0; k < N; k++) { const i = k % NR; let v = Dg[k] * x[k]; if (i > 0) v -= GEa[k - 1] * x[k - 1]; if (i < NR - 1) v -= GEa[k] * x[k + 1]; if (k >= NR) v -= GNa[k - NR] * x[k - NR]; if (k < N - NR) v -= GNa[k] * x[k + NR]; y[k] = v; } }
+  function matvec(x, y) { for (let k = 0; k < N; k++) { const i = k % NR; let v = Dg[k] * x[k]; if (i > 0) v -= GEa[k - 1] * x[k - 1]; if (i < NR - 1) v -= GEa[k] * x[k + 1]; if (k >= NR) v -= GNa[k - NR] * x[k - NR]; if (k < N - NR) v -= GNa[k] * x[k + NR]; y[k] = v; }
+    if (linkG) { const L = c.enclosure.links; for (let q = 0; q < linkG.length; q++) { const G = linkG[q]; if (!G) continue; y[L.a[q]] -= G * x[L.b[q]]; y[L.b[q]] -= G * x[L.a[q]]; } } }
   F.step = function (dt) {
     assemble(dt);
     const ratio = factDt > 0 && dt ? Math.max(dt / factDt, factDt / dt) : 1e9;
@@ -1882,12 +2098,12 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) { const k = j * NR + i; if (!cav[k]) continue; const jj = j + dj, ii = i + di; if (jj < 0 || jj >= NZ || ii < 0 || ii >= NR) continue; const kk = jj * NR + ii; if (cav[kk]) continue;
       const kind = srcCell(kk) ? 0 : xtal(kk) ? 1 : wallOk(kk) ? 2 : -1; if (kind < 0 || (kind === 2 && wallMode === 'inert')) continue;
       const area = d <= 1 ? 2 * Math.PI * (d === 0 ? c.rf[i + 1] : c.rf[i]) * c.dz[j] : Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2), half = d <= 1 ? c.dr[i] / 2 : c.dz[j] / 2, Ts = T[kk], pe = PH.peq(Ts);
-      const f = { k, j, i, d, kind, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: kind === 1 ? pe.Si / pSiLiq(Ts) : 1, aC: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
+      const f = { k, j, i, d, kind, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: kind === 1 ? pe.Si / pSiLiq(Ts) : 1, aC: 1, xW: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
       SPECIES.forEach((s, q) => { const kHK = 1 / Math.sqrt(2 * Math.PI * PH.MOLAR[s] * PH.RG * Ts); f.GR[q] = (kind === 2 ? aWall : a) * kHK; f.GL[q] = kind === 2 ? kLeak / (PH.RG * Ts) : 0; });
       faces.push(f); }
   const xEq = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (cav[k]) { const pe = PH.peq(T[k]); xEq[k] = Math.min(0.9, Math.max(0, (pe.Si + pe.Si2C + pe.SiC2) / P)); }
   let xv = Float64Array.from(xEq); const st = F._transportState;
-  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); } for (let k = 0; k < c.N; k++) if (cav[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
+  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); const w = st.xW ? st.xW.get(`${f.j},${f.i},${f.d}`) : undefined; f.xW = Math.min(1, Math.max(1e-12, w ?? 1)); } for (let k = 0; k < c.N; k++) if (cav[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
   const nr = i1 - i0 + 1, nz = j1 - j0 + 1, n = nr * nz, W = nr, sub = (j, i) => (j - j0) * nr + (i - i0);
   const p = {}; let it = 0;
   const solveSpecies = () => SPECIES.forEach((s, q) => {
@@ -1896,7 +2112,7 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NR + i, u = sub(j, i); if (!cav[k]) { A[u * (W + 1)] = 1; continue; }
         if (i < i1 && cav[k + 1]) { const G = 2 * Math.PI * c.rf[i + 1] * c.dz[j] / (c.dr[i] / (2 * g[k]) + c.dr[i + 1] / (2 * g[k + 1])); A[u * (W + 1)] += G; A[(u + 1) * (W + 1)] += G; A[(u + 1) * (W + 1) + 1] -= G; }
         if (j < j1 && cav[k + NR]) { const G = Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2) / (c.dz[j] / (2 * g[k]) + c.dz[j + 1] / (2 * g[k + NR])); A[u * (W + 1)] += G; A[(u + nr) * (W + 1)] += G; A[(u + nr) * (W + 1) + nr] -= G; } }
-      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : 1), u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * ps / den; }
+      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * ps / den; }
       for (let u = 0; u < n; u++) A[u * (W + 1)] += 1e-30;
       bandChol(A, n, W); const x = bandSolve(A, n, W, rhs);
       const fld = new Float64Array(c.N).fill(NaN); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (cav[j * NR + i]) fld[j * NR + i] = x[sub(j, i)];
@@ -1907,14 +2123,15 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
     let dx = 0; for (let k = 0; k < c.N; k++) if (cav[k]) { const xn = Math.min(0.9, Math.max(0, (p.Si[k] + p.Si2C[k] + p.SiC2[k]) / P)); dx = Math.max(dx, Math.abs(xn - xv[k])); xv[k] = 0.5 * xv[k] + 0.5 * xn; }
     let da = 0;
     if (stoich) for (const f of faces) if (f.kind === 1) { const an = stoichAC(f), la = 0.3 * Math.log(f.aC) + 0.7 * Math.log(an); da = Math.max(da, Math.abs(la - Math.log(f.aC))); f.aC = Math.exp(la); }
+    for (const f of faces) if (f.kind === 2) { const xn = wallXSi(f), lw = 0.3 * Math.log(f.xW) + 0.7 * Math.log(xn); da = Math.max(da, Math.abs(lw - Math.log(f.xW))); f.xW = Math.exp(lw); }
     if (it >= 3 && dx < tol && da < tol) break;
   }
   solveSpecies();   // final pass consistent with the converged a_C and x_v
-  F._transportState = { aC: new Map(faces.filter(f => f.kind === 1).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xv: Float64Array.from(xv), P };
+  F._transportState = { aC: new Map(faces.filter(f => f.kind === 1).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xW: new Map(faces.filter(f => f.kind === 2).map(f => [`${f.j},${f.i},${f.d}`, f.xW])), xv: Float64Array.from(xv), P };
   const budget = { Si: { source: 0, crystal: 0, wall: 0, leak: 0 }, C: { source: 0, crystal: 0, wall: 0, leak: 0 } }, front = [];
   for (const f of faces) {
     const pf = {}, Jw = {}; let jsi = 0, jc = 0, lsi = 0, lc = 0;
-    SPECIES.forEach((s, q) => { const ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : 1), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
+    SPECIES.forEach((s, q) => { const ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
     const key = f.kind === 0 ? 'source' : f.kind === 1 ? 'crystal' : 'wall', sg = f.kind === 0 ? -1 : 1;
     budget.Si[key] += sg * jsi * f.area; budget.C[key] += sg * jc * f.area; if (f.kind === 2) { budget.Si.leak += lsi * f.area; budget.C.leak += lc * f.area; }
     if (f.kind === 1 && f.d === 2) {
@@ -1930,6 +2147,13 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
   let dzm = 0; for (let j = 0; j < NZ; j++) dzm += c.dz[j]; dzm /= NZ;
   const Ra = rayleighAr(ts / nc, tmax - tmin, c.zc[jhi] - c.zc[jlo] + dzm, P);
   return { p, front, source_flux_mol_s: budget.C.source, deposit_flux_mol_s: budget.C.crystal, balance: budget, rayleigh: Ra, iterations: it };
+}
+function wallXSi(f) {   // bare graphite: zero net Si exchange; x = 1 (SiC + C) where Si would deposit
+  const S_ = [1, 2, 1], Aq = [0, 1, 2].map(q => f.GR[q] * f.gi[q] * f.pc[q] / (f.gi[q] + f.GR[q] + f.GL[q])), Bq = [0, 1, 2].map(q => f.GR[q] * (f.gi[q] + f.GL[q]) * f.peq[q] / (f.gi[q] + f.GR[q] + f.GL[q]));
+  const fn = x => { let s = 0; for (let q = 0; q < 3; q++) s += (Aq[q] - Bq[q] * x ** S_[q]) * S_[q]; return s; };
+  if (fn(1) >= 0) return 1;
+  let lo = Math.log(1e-12), hi = 0; for (let k = 0; k < 60; k++) { const m = 0.5 * (lo + hi); if (fn(Math.exp(m)) > 0) lo = m; else hi = m; }
+  return Math.exp(0.5 * (lo + hi));
 }
 function stoichAC(f) {
   const Wt = [0, 1, 2].map(q => f.gi[q] * f.GR[q] / (f.gi[q] + f.GR[q])), D = [1, 1, -1], E = [-1, -1, 1];

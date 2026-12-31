@@ -118,6 +118,8 @@ class ThermalOptions:
     porous_plate_k_scale: float = 1.0
     cavity_emissivity: float = 0.8
     pressure_pa: float = 101325.0
+    cavity_radiation: str = "s2s"       # growth cavity: "s2s" (view-factor radiosity) | "effective" (4σT³εL)
+    s2s_rays: int = 192
 
 
 def conductivity(key: str, T, opt: ThermalOptions):

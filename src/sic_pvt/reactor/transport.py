@@ -19,9 +19,10 @@ Si and Si₂C scale as 1/a_C, SiC₂ as a_C.
   1:1, Σ(s_i − c_i)J_i = 0. a_C is bounded by graphite (a_C = 1; if C still deposits in excess →
   carbon-inclusion regime) and by liquid silicon (a_Si = 1, a_C = a_Si,eq/1; if Si still deposits in
   excess → Si-droplet regime). ``process.surface_model = "carbon_limited"`` restores a_C = 1.
-* graphite walls (graphite, porous graphite, felt): **reactive**. They exchange with the vapour toward the
-  SiC+C equilibrium at the wall temperature (siliconisation: Si is taken up where p_Si > p_Si,eq(T_w)), with
-  sticking coefficient ``process.wall_sticking``. They also **leak** vapour through the porous crucible
+* graphite walls (graphite, porous graphite, felt): **reactive**, with sticking coefficient
+  ``process.wall_sticking``. Where Si would deposit, the wall siliconises and exchanges toward SiC + C at the wall
+  temperature (Si uptake). Elsewhere it is bare graphite: a_C = 1 and zero net Si exchange, solved for the wall
+  a_Si. Carbon is exchanged freely, so hot walls corrode and release Si₂C and SiC₂. They also **leak** vapour through the porous crucible
   at a permeance ``process.wall_permeance_m_s`` (J = k p/RT; outside vapour ≈ 0). TaC, quartz and other
   solids are inert. ``process.wall_condition``: "reactive" (default) | "inert" | "equilibrium" (wall α = α).
 
@@ -148,11 +149,15 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     peq_cells = src.partial_pressure_pa(np.where(cav, T, 2000.0))
     x_eq = np.where(cav, np.clip(sum(peq_cells[s_] for s_ in SPECIES) / P, 0.0, 0.9), 0.0)
     aC = np.ones(nf)
+    xW = np.ones(nf)                       # walls: a_Si / a_Si(SiC+C); 1 = siliconising (SiC + C), < 1 = bare graphite
+    is_w = kind == 2
     x_v = x_eq
     if state and state["x_v"].shape == cav.shape:
         prev = state["aC"]
         aC = np.array([prev.get((int(j), int(i), int(d)), 1.0) for j, i, d in zip(FJ, FI, FD)])
         aC = np.clip(aC, aCmin, 1.0)
+        pw = state.get("xW", {})
+        xW = np.clip(np.array([pw.get((int(j), int(i), int(d)), 1.0) for j, i, d in zip(FJ, FI, FD)]), 1e-12, 1.0)
         xp = state["x_v"]
         x_v = np.where(cav & (xp > 0), np.clip(xp * min(1.0, state["P"] / P), 0.0, 0.9), x_eq)
     A_e = 2 * np.pi * case.rf[None, 1:-1] * case.dz[:, None]
@@ -166,8 +171,11 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     GI = np.zeros((nf, 3))
     pc = {}
     it = 0
+    def surface_pstar():
+        return PEQ * np.where(is_x[:, None], aC[:, None] ** EXP[None, :], np.where(is_w[:, None], xW[:, None] ** SI[None, :], 1.0))
+
     def solve_species():
-        pstar = PEQ * np.where(is_x[:, None], aC[:, None] ** EXP[None, :], 1.0)
+        pstar = surface_pstar()
         for q, s_ in enumerate(SPECIES):
             g = diffusivity(s_, T, P) / np.maximum(1e-3, 1.0 - x_v) / (R_GAS * T)
             G = (A_e / (case.dr[None, :-1] / (2 * g[:, :-1]) + case.dr[None, 1:] / (2 * g[:, 1:])))[m_e]
@@ -196,10 +204,16 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
             la = 0.3 * np.log(aC[is_x]) + 0.7 * np.log(a_new)
             da = float(np.max(np.abs(la - np.log(aC[is_x]))))
             aC[is_x] = np.exp(la)
+        if is_w.any():                     # bare graphite exchanges no net Si; SiC forms only where Si would deposit
+            x_new_w = _wall_xSi(PEQ[is_w], GI[is_w], GR[is_w], GL[is_w], PC[is_w], SI)
+            lw = 0.3 * np.log(xW[is_w]) + 0.7 * np.log(x_new_w)
+            da = max(da, float(np.max(np.abs(lw - np.log(xW[is_w])))))
+            xW[is_w] = np.exp(lw)
         if it >= 3 and dx < tol and da < tol:
             break
     solve_species()                       # final pass consistent with the converged a_C and x_v (exact budgets)
     furnace._transport_state = {"aC": {(int(j), int(i), int(d)): float(v) for j, i, d, v in zip(FJ[is_x], FI[is_x], FD[is_x], aC[is_x])},
+                                "xW": {(int(j), int(i), int(d)): float(v) for j, i, d, v in zip(FJ[is_w], FI[is_w], FD[is_w], xW[is_w])},
                                 "x_v": x_v.copy(), "P": P}
 
     p_out = {}
@@ -207,7 +221,7 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
         fld = np.full((NZ, NR), np.nan)
         fld[cav] = pc[s_]
         p_out[s_] = fld
-    pstar = PEQ * np.where(is_x[:, None], aC[:, None] ** EXP[None, :], 1.0)
+    pstar = surface_pstar()
     PF = (GI * PC + GR * pstar) / (GI + GR + GL)
     JW = GR * (PF - pstar)
     JL = GL * PF
@@ -244,6 +258,26 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     zc = case.zc[np.nonzero(cav.any(axis=1))[0]]
     Ra = rayleigh_argon(float(Tc.mean()), float(Tc.max() - Tc.min()), float(zc.max() - zc.min() + case.dz.mean()), P)
     return TransportResult(p_out, {"faces": front_rows}, x_v, budget["C"]["source"], budget["C"]["crystal"], budget, Ra, it)
+
+
+def _wall_xSi(PEQ, GI, GR, GL, PC, SI):
+    """Graphite wall (a_C = 1): x = a_Si/a_Si(SiC+C) in (0, 1] with zero net Si uptake, Σ s_i J_i(x) = 0;
+    x = 1 (SiC + C, Si taken up) where Si would still deposit. J_i = GR(gi pc − (gi + GL) p_eq x^s_i)/(gi + GR + GL)."""
+    den = GI + GR + GL
+    Aq = GR * GI * PC / den
+    Bq = GR * (GI + GL) * PEQ / den
+    def fn(x):
+        return ((Aq - Bq * x[:, None] ** SI[None, :]) * SI[None, :]).sum(1)
+    ones = np.ones(len(PEQ))
+    f1 = fn(ones)
+    lo = np.full(len(PEQ), math.log(1e-12))
+    hi = np.zeros(len(PEQ))
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        pos = fn(np.exp(mid)) > 0.0                # f decreases with x
+        lo = np.where(pos, mid, lo)
+        hi = np.where(pos, hi, mid)
+    return np.where(f1 >= 0.0, 1.0, np.exp(0.5 * (lo + hi)))
 
 
 def _stoichiometric_aC(PEQ, GI, GR, PC, aCmin, EXP, DSC):

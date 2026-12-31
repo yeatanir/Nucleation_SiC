@@ -29,7 +29,7 @@ const MATERIALS = {
   cold: { label: 'Water-cooled metal', kind: 'cold', rho: 7900, eps: 0.3, color: '#c3c8cd', sigma: () => 0 },
   ambient: { label: 'Outside / chamber', kind: 'ambient', rho: 0, eps: 0, color: '#ffffff', sigma: () => 0 },
 };
-const THERMAL_DEFAULTS = { felt_k_scale: 0.8, felt_law: 'klein', felt_gas_fraction: 1.8, felt_pore_mm: 0.15, felt_anisotropy_r: 1, felt_anisotropy_z: 1, felt_ageing: 0, powder_porosity: 0.65, powder_grain_mm: 1, porous_plate_k_scale: 1, cavity_emissivity: 0.8, pressure_pa: 101325 };
+const THERMAL_DEFAULTS = { felt_k_scale: 0.8, felt_law: 'klein', felt_gas_fraction: 1.8, felt_pore_mm: 0.15, felt_anisotropy_r: 1, felt_anisotropy_z: 1, felt_ageing: 0, powder_porosity: 0.65, powder_grain_mm: 1, porous_plate_k_scale: 1, cavity_emissivity: 0.8, pressure_pa: 101325, cavity_radiation: 's2s', s2s_rays: 192 };
 function conductivity(key, T, o) {
   switch (key) {
     case 'graphite': return kGraph(T);

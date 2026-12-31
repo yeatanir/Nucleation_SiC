@@ -88,13 +88,53 @@ out convection is justified.
 The wall sticking coefficient (0.02) and the permeance (1e-3 m/s) are priors. They set how much Si the
 walls consume, and through that the front Si/C ratio.
 
+## Surface-to-surface radiation in the growth cavity
+
+The Leoben paper stresses high-fidelity radiation in the growth cavity (they compare COMSOL's hemicube and
+ray-shooting methods). `sic_pvt.reactor.radiation` replaces the effective radiative conductivity in the cavity with
+a gray, diffuse enclosure:
+
+* **View factors** between the ring faces bounding the cavity, by 3D ray tracing through the axisymmetric cell map:
+  - 192 cosine-weighted rays per face from Halton-stratified points, so results are deterministic and identical in the browser
+  - adaptive steps of 0.3 × the local cell size, with bisection at the crossing
+  - reciprocity imposed, and row sums restored by symmetric scaling
+* **Exchange**: K = (I − F)(I − (I − E)F)⁻¹E, with material emissivities. It enters the heat solver as symmetric
+  links between the solid cells behind each face, linearised with σ(T_a² + T_b²)(T_a + T_b). Cavity gas then
+  carries only gas conduction.
+* The enclosure is rebuilt whenever the boule changes the cavity: about 0.6 s per build in Python, faster in the browser.
+* `thermal.cavity_radiation = "s2s"` (default) or `"effective"`.
+
+Checks:
+* coaxial disks closing a cylinder agree with the analytic view factor within 0.5%, with no rays lost
+* black-enclosure exchange equals A_i F_ij
+* the furnace heat balance closes within 2%
+* the browser and Python engines agree to 1e-9 on power
+
+**Effect on the 144 mm furnace, full logged recipe** (both runs: Si:C-balanced surface, reactive walls):
+
+| | effective cavity radiation | S2S radiosity |
+|---|---|---|
+| boule centre / edge | 20.4 / 14.5 mm | 21.7 / 12.1 mm (more convex, edge/centre 0.56) |
+| peak σ at the seed | 0.13 | 0.17 |
+| front a_C range | 0.83–1.00 | 0.82–1.00, carbon-rich at the rim for 1.25 h |
+| Si taken up by walls | 309 g | 186 g |
+| growth-phase generator power / log | 1.02 | 1.03 |
+
+The heat balance barely moves, but the radial temperature profile along the seed does: the centre runs a few
+kelvin cooler and the rim a few kelvin hotter. Because growth sits close to equilibrium, those few kelvin move
+growth toward the centre and push the rim toward carbon-rich conditions. This is the same qualitative conclusion as the Leoben paper.
+
+**Graphite walls, refined:** a wall behaves as SiC + C only where silicon would deposit (siliconisation, Si uptake).
+Elsewhere it is bare graphite (a_C = 1, zero net Si exchange) that still corrodes and releases carbon species. This
+removes an unphysical Si release from hot bare graphite.
+
 ## What the COMSOL demo sets up, and what we do
 
 | COMSOL "SiC Epitaxial Growth" (6.2) | here |
 |---|---|
 | Magnetic Fields, frequency domain, homogenised multi-turn coil, magnetic insulation far away | same formulation (ψ = rA_φ), far boundary ψ = 0, coil turns from the drawing |
 | Heat Transfer in Solids and Fluids + Electromagnetic Heating | same, with k(T), PID on a pyrometer and felt ageing |
-| Surface-to-Surface Radiation (diffuse) | effective conductivity in cavities plus aperture view factors; **next: view-factor radiosity in the growth cavity** (the Leoben paper shows hemicube vs ray shooting matters) |
+| Surface-to-Surface Radiation (diffuse) | **growth cavity: view-factor radiosity** (ray-traced, see below); other gas gaps: effective conductivity; outside: aperture view factors |
 | Laminar Flow with gravity (buoyancy) | not solved; the Rayleigh number shows it is negligible at growth pressure |
 | Transport of Diluted Species, one lumped species, tabulated deposition rate | three species with thermochemistry, Stefan flow, Si/C activities, reactive walls |
 | Boundary ODE for layer thickness | boule thickness per column, cavity cells convert to crystal |
@@ -162,7 +202,7 @@ hour and power. `SIC_PVT_FURNACE` selects the spec.
 
 1. Si:C stoichiometry at the crystal surface (coupled species boundary condition) and Si loss through
    porous graphite and reaction with walls. These set the Si/C ratio at the front, which matters for polytype.
-2. Full surface-to-surface radiation in the cavity (view-factor matrix) instead of effective conductivity.
+2. Surface-to-surface radiation in the other gas gaps (felt channels, sight holes), and a wall-inventory model of the siliconised layer.
 3. Source evolution (graphitisation front, recrystallisation, porosity) over long runs.
 4. Gas convection (small at a few Torr; needed at high pressure) and thermal diffusion.
 5. Thermoelastic stress and dislocation density (Alexander–Haasen) in the boule.

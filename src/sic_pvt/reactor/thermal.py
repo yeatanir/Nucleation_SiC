@@ -22,6 +22,7 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
 from .induction import solve_induction
+from .radiation import build_enclosure
 from .materials import MATERIALS, SIGMA_SB, ThermalOptions, conductivity, heat_capacity
 from .spec import CaseGeometry, resolve
 
@@ -125,6 +126,14 @@ class ThermalCase:
         self.idx[self.active] = np.arange(int(self.active.sum()))
         self.Lr, self.Lz = self._chords()
         self.exterior = self._exterior_faces()
+        self.s2s_cav = np.zeros_like(self.gas)
+        self.enclosure = None
+        if self.opt.cavity_radiation == "s2s":
+            cav = (self.cg.role == "growth_cavity") & self.gas
+            if cav.any():
+                self.enclosure = build_enclosure(cav, self.rf, self.zf, self.cg.material, self.active, self.opt.s2s_rays)
+                if self.enclosure is not None:
+                    self.s2s_cav = cav
 
     def _chords(self):
         NZ, NR = self.NZ, self.NR
@@ -330,8 +339,9 @@ class Furnace:
         kz[felt] *= o.felt_anisotropy_z
         fe = 1.0 / (2.0 / o.cavity_emissivity - 1.0)
         rad = 4.0 * SIGMA_SB * self.T ** 3 * fe
-        kr[c.gas] += rad[c.gas] * c.Lr[c.gas]
-        kz[c.gas] += rad[c.gas] * c.Lz[c.gas]
+        eff = c.gas & ~c.s2s_cav                       # cavity with view-factor radiation: gas conduction only
+        kr[eff] += rad[eff] * c.Lr[eff]
+        kz[eff] += rad[eff] * c.Lz[eff]
         return kr, kz, rho * cp * c.vol
 
     # ---------------------------------------------------------------- one implicit step
@@ -385,6 +395,18 @@ class Furnace:
             Gb = f.area * hp / (1.0 + hp * R1)
             diag[ii] += Gb
             rhs_b[ii] += f.area * (hp * Ts0 - q0) / (1.0 + hp * R1)
+        if c.enclosure is not None:                   # surface-to-surface links, secant-linearised
+            la, lb, cf = c.enclosure.links
+            Ta_, Tb_ = Tflat[la], Tflat[lb]
+            G = cf * SIGMA_SB * (Ta_ * Ta_ + Tb_ * Tb_) * (Ta_ + Tb_)
+            ia, ib = idx.ravel()[la], idx.ravel()[lb]
+            both = (ia >= 0) & (ib >= 0)
+            rows += [ia[both], ib[both]]; cols += [ib[both], ia[both]]; vals += [-G[both], -G[both]]
+            np.add.at(diag, ia[both], G[both]); np.add.at(diag, ib[both], G[both])
+            for side, other in ((ia, lb), (ib, la)):        # link to a fixed-temperature cell
+                m_ = (side >= 0) & ~both
+                np.add.at(diag, side[m_], G[m_])
+                np.add.at(rhs_b, side[m_], G[m_] * Tflat[other[m_]])
         Cv = C[act] / dt if dt else np.zeros(n)
         Q = self.P * self.ind.weights[act]
         A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n)) + sp.diags(diag + Cv)

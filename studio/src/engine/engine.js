@@ -38,12 +38,12 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) { const k = j * NR + i; if (!cav[k]) continue; const jj = j + dj, ii = i + di; if (jj < 0 || jj >= NZ || ii < 0 || ii >= NR) continue; const kk = jj * NR + ii; if (cav[kk]) continue;
       const kind = srcCell(kk) ? 0 : xtal(kk) ? 1 : wallOk(kk) ? 2 : -1; if (kind < 0 || (kind === 2 && wallMode === 'inert')) continue;
       const area = d <= 1 ? 2 * Math.PI * (d === 0 ? c.rf[i + 1] : c.rf[i]) * c.dz[j] : Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2), half = d <= 1 ? c.dr[i] / 2 : c.dz[j] / 2, Ts = T[kk], pe = PH.peq(Ts);
-      const f = { k, j, i, d, kind, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: kind === 1 ? pe.Si / pSiLiq(Ts) : 1, aC: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
+      const f = { k, j, i, d, kind, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: kind === 1 ? pe.Si / pSiLiq(Ts) : 1, aC: 1, xW: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
       SPECIES.forEach((s, q) => { const kHK = 1 / Math.sqrt(2 * Math.PI * PH.MOLAR[s] * PH.RG * Ts); f.GR[q] = (kind === 2 ? aWall : a) * kHK; f.GL[q] = kind === 2 ? kLeak / (PH.RG * Ts) : 0; });
       faces.push(f); }
   const xEq = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (cav[k]) { const pe = PH.peq(T[k]); xEq[k] = Math.min(0.9, Math.max(0, (pe.Si + pe.Si2C + pe.SiC2) / P)); }
   let xv = Float64Array.from(xEq); const st = F._transportState;
-  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); } for (let k = 0; k < c.N; k++) if (cav[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
+  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); const w = st.xW ? st.xW.get(`${f.j},${f.i},${f.d}`) : undefined; f.xW = Math.min(1, Math.max(1e-12, w ?? 1)); } for (let k = 0; k < c.N; k++) if (cav[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
   const nr = i1 - i0 + 1, nz = j1 - j0 + 1, n = nr * nz, W = nr, sub = (j, i) => (j - j0) * nr + (i - i0);
   const p = {}; let it = 0;
   const solveSpecies = () => SPECIES.forEach((s, q) => {
@@ -52,7 +52,7 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NR + i, u = sub(j, i); if (!cav[k]) { A[u * (W + 1)] = 1; continue; }
         if (i < i1 && cav[k + 1]) { const G = 2 * Math.PI * c.rf[i + 1] * c.dz[j] / (c.dr[i] / (2 * g[k]) + c.dr[i + 1] / (2 * g[k + 1])); A[u * (W + 1)] += G; A[(u + 1) * (W + 1)] += G; A[(u + 1) * (W + 1) + 1] -= G; }
         if (j < j1 && cav[k + NR]) { const G = Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2) / (c.dz[j] / (2 * g[k]) + c.dz[j + 1] / (2 * g[k + NR])); A[u * (W + 1)] += G; A[(u + nr) * (W + 1)] += G; A[(u + nr) * (W + 1) + nr] -= G; } }
-      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : 1), u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * ps / den; }
+      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * ps / den; }
       for (let u = 0; u < n; u++) A[u * (W + 1)] += 1e-30;
       bandChol(A, n, W); const x = bandSolve(A, n, W, rhs);
       const fld = new Float64Array(c.N).fill(NaN); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (cav[j * NR + i]) fld[j * NR + i] = x[sub(j, i)];
@@ -63,14 +63,15 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
     let dx = 0; for (let k = 0; k < c.N; k++) if (cav[k]) { const xn = Math.min(0.9, Math.max(0, (p.Si[k] + p.Si2C[k] + p.SiC2[k]) / P)); dx = Math.max(dx, Math.abs(xn - xv[k])); xv[k] = 0.5 * xv[k] + 0.5 * xn; }
     let da = 0;
     if (stoich) for (const f of faces) if (f.kind === 1) { const an = stoichAC(f), la = 0.3 * Math.log(f.aC) + 0.7 * Math.log(an); da = Math.max(da, Math.abs(la - Math.log(f.aC))); f.aC = Math.exp(la); }
+    for (const f of faces) if (f.kind === 2) { const xn = wallXSi(f), lw = 0.3 * Math.log(f.xW) + 0.7 * Math.log(xn); da = Math.max(da, Math.abs(lw - Math.log(f.xW))); f.xW = Math.exp(lw); }
     if (it >= 3 && dx < tol && da < tol) break;
   }
   solveSpecies();   // final pass consistent with the converged a_C and x_v
-  F._transportState = { aC: new Map(faces.filter(f => f.kind === 1).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xv: Float64Array.from(xv), P };
+  F._transportState = { aC: new Map(faces.filter(f => f.kind === 1).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xW: new Map(faces.filter(f => f.kind === 2).map(f => [`${f.j},${f.i},${f.d}`, f.xW])), xv: Float64Array.from(xv), P };
   const budget = { Si: { source: 0, crystal: 0, wall: 0, leak: 0 }, C: { source: 0, crystal: 0, wall: 0, leak: 0 } }, front = [];
   for (const f of faces) {
     const pf = {}, Jw = {}; let jsi = 0, jc = 0, lsi = 0, lc = 0;
-    SPECIES.forEach((s, q) => { const ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : 1), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
+    SPECIES.forEach((s, q) => { const ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
     const key = f.kind === 0 ? 'source' : f.kind === 1 ? 'crystal' : 'wall', sg = f.kind === 0 ? -1 : 1;
     budget.Si[key] += sg * jsi * f.area; budget.C[key] += sg * jc * f.area; if (f.kind === 2) { budget.Si.leak += lsi * f.area; budget.C.leak += lc * f.area; }
     if (f.kind === 1 && f.d === 2) {
@@ -86,6 +87,13 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
   let dzm = 0; for (let j = 0; j < NZ; j++) dzm += c.dz[j]; dzm /= NZ;
   const Ra = rayleighAr(ts / nc, tmax - tmin, c.zc[jhi] - c.zc[jlo] + dzm, P);
   return { p, front, source_flux_mol_s: budget.C.source, deposit_flux_mol_s: budget.C.crystal, balance: budget, rayleigh: Ra, iterations: it };
+}
+function wallXSi(f) {   // bare graphite: zero net Si exchange; x = 1 (SiC + C) where Si would deposit
+  const S_ = [1, 2, 1], Aq = [0, 1, 2].map(q => f.GR[q] * f.gi[q] * f.pc[q] / (f.gi[q] + f.GR[q] + f.GL[q])), Bq = [0, 1, 2].map(q => f.GR[q] * (f.gi[q] + f.GL[q]) * f.peq[q] / (f.gi[q] + f.GR[q] + f.GL[q]));
+  const fn = x => { let s = 0; for (let q = 0; q < 3; q++) s += (Aq[q] - Bq[q] * x ** S_[q]) * S_[q]; return s; };
+  if (fn(1) >= 0) return 1;
+  let lo = Math.log(1e-12), hi = 0; for (let k = 0; k < 60; k++) { const m = 0.5 * (lo + hi); if (fn(Math.exp(m)) > 0) lo = m; else hi = m; }
+  return Math.exp(0.5 * (lo + hi));
 }
 function stoichAC(f) {
   const Wt = [0, 1, 2].map(q => f.gi[q] * f.GR[q] / (f.gi[q] + f.GR[q])), D = [1, 1, -1], E = [-1, -1, 1];

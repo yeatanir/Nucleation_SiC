@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from sic_pvt.reactor.spec import load_spec, spec_segments  # noqa: E402
 
 SRC = ROOT / "studio" / "src"
-ENGINE = ["geometry.js", "physics.js", "furnace.js", "engine.js"]
+ENGINE = ["geometry.js", "physics.js", "radiation.js", "furnace.js", "engine.js"]
 THREE = ["three.min.js", "CopyShader.js", "LuminosityHighPassShader.js", "Pass.js", "MaskPass.js", "EffectComposer.js",
          "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js", "OrbitControls.js"]
 

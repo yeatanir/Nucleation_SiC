@@ -5,6 +5,7 @@
 'use strict';
 const PH = (typeof module !== 'undefined' && module.exports) ? require('./physics.js') : root.SiCPhys;
 const GE = (typeof module !== 'undefined' && module.exports) ? require('./geometry.js') : root.SiCGeom;
+const RA = (typeof module !== 'undefined' && module.exports) ? require('./radiation.js') : root.SiCRad;
 const { SIG, MATERIALS } = PH;
 const MU0 = 4e-7 * Math.PI;
 
@@ -134,6 +135,12 @@ function refreshGeometry(c) {
   for (let j = 0; j < NZ; j++) { let i = 0; while (i < NR) { if (!c.gas[j * NR + i]) { i++; continue; } const s = i; while (i < NR && c.gas[j * NR + i]) i++; const w = c.rf[i] - c.rf[s]; for (let q = s; q < i; q++) c.Lr[j * NR + q] = s === 0 ? 2 * w : w; } }
   for (let i = 0; i < NR; i++) { let j = 0; while (j < NZ) { if (!c.gas[j * NR + i]) { j++; continue; } const s = j; while (j < NZ && c.gas[j * NR + i]) j++; const h = c.zf[j] - c.zf[s]; for (let q = s; q < j; q++) c.Lz[q * NR + i] = h; } }
   c.exterior = exteriorFaces(c);
+  c.s2sCav = new Uint8Array(N); c.enclosure = null;
+  const opt = Object.assign({}, PH.THERMAL_DEFAULTS, c.spec.thermal || {});
+  if ((opt.cavity_radiation || 's2s') === 's2s') {
+    const cav = new Uint8Array(N); let any = false; for (let k = 0; k < N; k++) if (cs.role[k] === 'growth_cavity' && c.gas[k]) { cav[k] = 1; any = true; }
+    if (any) { c.enclosure = RA.buildEnclosure(cav, NR, NZ, c.rf, c.zf, cs.material, c.active, opt.s2s_rays || 192); if (c.enclosure) c.s2sCav = cav; }
+  }
 }
 function march(c, j, i, d) {
   const { NZ, NR, outside: out, rf, zf } = c; let Fmin = 1;
@@ -198,7 +205,7 @@ function createFurnace(spec, cs) {
   const T = new Float64Array(N); F.T = T;
   const kr = new Float64Array(N), kz = new Float64Array(N), C = new Float64Array(N), Dg = new Float64Array(N), GEa = new Float64Array(N), GNa = new Float64Array(N), rhs = new Float64Array(N);
   const band = new Float64Array(N * (W + 1)), rr = new Float64Array(N), zz = new Float64Array(N), pp = new Float64Array(N), Ap = new Float64Array(N);
-  let factAge = 1e9, factDt = -1; F.stats = { factorizations: 0, iters: 0 };
+  let factAge = 1e9, factDt = -1, linkG = null; F.stats = { factorizations: 0, iters: 0 };
   F.reset = function (T0 = 300) { T.fill(T0); for (let k = 0; k < N; k++) if (c.cold[k]) T[k] = F.Tcold; F.t = 0; F.P = 0; F.I = 0; F.deg = 0; F.pressure = recipeAt(F.recipe, 0).P; F.hist = []; F.indT = null; F.Ts = null; F.updateInduction(true); };
   F.updateInduction = function (force) {
     let s = 0, n = 0; for (let k = 0; k < N; k++) if (c.active[k] && (cs.material[k] === 'graphite' || cs.material[k] === 'porous_graphite' || cs.material[k] === 'tac')) { s += T[k]; n++; }
@@ -213,7 +220,7 @@ function createFurnace(spec, cs) {
       const m = cs.material[k], t = T[k], kk = PH.conductivity(m, t, o);
       kr[k] = kk; kz[k] = kk;
       if (m === 'graphite_felt' || m === 'rigid_felt') { kr[k] *= o.felt_anisotropy_r; kz[k] *= o.felt_anisotropy_z; }
-      if (c.gas[k]) { const rad = 4 * SIG * t * t * t * fe; kr[k] += rad * c.Lr[k]; kz[k] += rad * c.Lz[k]; }
+      if (c.gas[k] && !c.s2sCav[k]) { const rad = 4 * SIG * t * t * t * fe; kr[k] += rad * c.Lr[k]; kz[k] += rad * c.Lz[k]; }
       C[k] = MATERIALS[m].rho * PH.heatCapacity(m, t) * c.vol[k];
     }
   }
@@ -233,6 +240,13 @@ function createFurnace(spec, cs) {
       const Ts0 = F.Ts[q], q0 = f.eps * f.F * SIG * (Ts0 ** 4 - Ta ** 4) + hconv * (Ts0 - Ta), hp = 4 * f.eps * f.F * SIG * Ts0 ** 3 + hconv + 1e-12;
       Dg[f.k] += f.area * hp / (1 + hp * R1); rhs[f.k] += f.area * (hp * Ts0 - q0) / (1 + hp * R1);
     });
+    linkG = null;
+    if (c.enclosure) {
+      const L = c.enclosure.links; linkG = new Float64Array(L.c.length);
+      for (let q = 0; q < L.c.length; q++) { const a = L.a[q], b = L.b[q], ta = T[a], tb = T[b], G = L.c[q] * SIG * (ta * ta + tb * tb) * (ta + tb); linkG[q] = G;
+        const aa = c.active[a], bb = c.active[b];
+        if (aa && bb) { Dg[a] += G; Dg[b] += G; } else if (aa) { Dg[a] += G; rhs[a] += G * T[b]; linkG[q] = 0; } else if (bb) { Dg[b] += G; rhs[b] += G * T[a]; linkG[q] = 0; } else linkG[q] = 0; }
+    }
     for (let k = 0; k < N; k++) {
       if (!c.active[k]) { Dg[k] = 1; rhs[k] = T[k]; continue; }
       const cv = dt ? C[k] / dt : 0; Dg[k] += cv; rhs[k] += cv * T[k] + F.P * F.ind.weights[k];
@@ -254,7 +268,8 @@ function createFurnace(spec, cs) {
     for (let k = 0; k < N; k++) { const row = k * (W + 1); let v = src[k]; for (let q = Math.max(0, k - W); q < k; q++) v -= band[row + (k - q)] * dst[q]; dst[k] = v / band[row]; }
     for (let k = N - 1; k >= 0; k--) { let v = dst[k]; for (let i = k + 1; i <= Math.min(N - 1, k + W); i++) v -= band[i * (W + 1) + (i - k)] * dst[i]; dst[k] = v / band[k * (W + 1)]; }
   }
-  function matvec(x, y) { for (let k = 0; k < N; k++) { const i = k % NR; let v = Dg[k] * x[k]; if (i > 0) v -= GEa[k - 1] * x[k - 1]; if (i < NR - 1) v -= GEa[k] * x[k + 1]; if (k >= NR) v -= GNa[k - NR] * x[k - NR]; if (k < N - NR) v -= GNa[k] * x[k + NR]; y[k] = v; } }
+  function matvec(x, y) { for (let k = 0; k < N; k++) { const i = k % NR; let v = Dg[k] * x[k]; if (i > 0) v -= GEa[k - 1] * x[k - 1]; if (i < NR - 1) v -= GEa[k] * x[k + 1]; if (k >= NR) v -= GNa[k - NR] * x[k - NR]; if (k < N - NR) v -= GNa[k] * x[k + NR]; y[k] = v; }
+    if (linkG) { const L = c.enclosure.links; for (let q = 0; q < linkG.length; q++) { const G = linkG[q]; if (!G) continue; y[L.a[q]] -= G * x[L.b[q]]; y[L.b[q]] -= G * x[L.a[q]]; } } }
   F.step = function (dt) {
     assemble(dt);
     const ratio = factDt > 0 && dt ? Math.max(dt / factDt, factDt / dt) : 1e9;
