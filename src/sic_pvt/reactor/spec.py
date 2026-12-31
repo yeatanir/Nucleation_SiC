@@ -49,7 +49,8 @@ DEFAULT_SPEC = {
     "boundary": {"T_ambient_K": 300.0, "T_cold_K": 300.0, "contact_htc": 500.0, "view_factor_scale": 1.0,
                  "convection_htc_atm": 2.0},
     "thermal": {},
-    "process": {"offcut_deg": 4.0, "condensation_coefficient": 0.1, "wall_condition": "inert"},
+    "process": {"offcut_deg": 4.0, "condensation_coefficient": 0.1, "surface_model": "stoichiometric",
+                "wall_condition": "reactive", "wall_sticking": 0.02, "wall_permeance_m_s": 1e-3},
     "recipe": {},
 }
 

@@ -10,4 +10,4 @@ const { F } = EN.prepare(spec);
 F.steady((spec.recipe || {}).Tset ?? 2050, (spec.recipe || {}).Pgrow ?? 267);
 const tr = EN.solveTransport(F);
 console.log(JSON.stringify({ NR: g.NR, NZ: g.NZ, regions: g.info.length, load_W: F.P, top_K: F.pyrometer('top'),
-  front_T: tr.front.map(f => f.T_K), front_sigma: tr.front.map(f => f.sigma_v), front_rate: tr.front.map(f => f.rate_mm_h) }));
+  front_T: tr.front.map(f => f.T_K), front_sigma: tr.front.map(f => f.sigma_v), front_rate: tr.front.map(f => f.rate_mm_h), front_aC: tr.front.map(f => f.a_C), si_wall: tr.balance.Si.wall }));

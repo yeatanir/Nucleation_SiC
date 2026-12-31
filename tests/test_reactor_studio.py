@@ -33,6 +33,8 @@ def test_browser_engine_matches_python(path):
     assert np.allclose(js["front_T"], [f["T_K"] for f in fr], atol=1e-4)
     assert np.allclose(js["front_sigma"], [f["sigma_v"] for f in fr], rtol=1e-5, atol=1e-9)
     assert np.allclose(js["front_rate"], [f["rate_mm_h"] for f in fr], rtol=1e-5, atol=1e-9)
+    assert np.allclose(js["front_aC"], [f["a_C"] for f in fr], rtol=1e-6)
+    assert np.isclose(js["si_wall"], tr.balance["Si"]["wall"], rtol=1e-5)
 
 
 def test_studio_build_is_self_contained(tmp_path):

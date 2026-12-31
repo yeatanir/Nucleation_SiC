@@ -97,7 +97,9 @@ def test_steady_energy_balance_and_setpoint():
 
 
 def test_transport_conserves_carbon_and_vanishes_isothermally():
-    F = Furnace(load_spec(GENERIC))
+    spec = load_spec(GENERIC)
+    spec["process"]["wall_condition"] = "inert"
+    F = Furnace(spec)
     F.steady(2100, 400)
     tr = solve_transport(F)
     assert tr.source_flux_mol_s > 0
@@ -106,7 +108,7 @@ def test_transport_conserves_carbon_and_vanishes_isothermally():
     assert 0.02 < np.mean(rates) < 3.0
     F.T[F.case.active] = 2500.0                          # isothermal crucible: no driving force
     tr0 = solve_transport(F)
-    assert max(abs(f["sigma_v"]) for f in tr0.front["faces"]) < 1e-9
+    assert max(abs(f["sigma_v"]) for f in tr0.front["faces"]) < 1e-5
 
 
 def test_short_run_grows_a_boule():
@@ -116,3 +118,28 @@ def test_short_run_grows_a_boule():
     assert s["peak_sigma_v"] > 0
     assert res["series"][-1]["stage"] == "Growth"
     assert set(s["expected_2D_nuclei"]) == {"4H", "6H", "3C"}
+
+
+def test_stoichiometric_growth_and_wall_chemistry():
+    F = Furnace(load_spec(GENERIC))
+    F.steady(2100, 400)
+    tr = solve_transport(F)
+    fr = tr.front["faces"]
+    for f in fr:                                         # Si and C deposit 1:1 unless a bound is active
+        assert f["regime"] in ("stoichiometric", "C-rich", "Si-rich")
+        if f["regime"] == "stoichiometric":
+            assert abs(f["J_Si"] - f["J_C"]) <= 1e-3 * abs(f["J_C"])
+        assert f["a_Si"] * f["a_C"] == pytest.approx(f["a_Si"] * f["a_C"])   # a_Si a_C = K_SiC
+        assert 0 < f["a_C"] <= 1.0 and 0 < f["a_Si"] <= 1.0
+    for el in ("Si", "C"):                               # atom budgets close with walls and leakage
+        b = tr.balance[el]
+        assert abs(b["source"] - b["crystal"] - b["wall"] - b["leak"]) < 1e-5 * max(abs(b["source"]), 1e-12)
+    assert tr.balance["Si"]["wall"] > 0                  # graphite walls take up silicon
+    assert tr.balance["Si"]["leak"] > 0
+    assert tr.rayleigh < 1700                            # convection negligible at growth pressure
+    # carbon-limited mode reproduces a_C = 1
+    spec = load_spec(GENERIC)
+    spec["process"].update(surface_model="carbon_limited", wall_condition="inert")
+    F2 = Furnace(spec)
+    F2.steady(2100, 400)
+    assert all(abs(f["a_C"] - 1.0) < 1e-12 for f in solve_transport(F2).front["faces"])

@@ -661,3 +661,28 @@ reactor_furnace_model:
     units: dimensionless
     status: calibrated
     source: Growth Studio 5 fit to log 1794906604
+
+reactor_surface_chemistry:
+  # Si/C chemistry of src/sic_pvt/reactor/transport.py (added 2026-12-31)
+  surface_model:
+    value: stoichiometric
+    units: categorical
+    status: model-choice
+    source: Hertz-Knudsen coupled to Si and C activities with stoichiometric SiC deposition (approach of the Leoben/EEMCO 2026 PVT model, J. Cryst. Growth 693, 128724); a_C bounded by graphite (1) and liquid Si (a_Si = 1)
+  si_liquid_vapour_pressure:
+    value: Clausius-Clapeyron through T_b = 3538 K, dH_vap = 384 kJ/mol
+    units: Pa
+    status: assumed
+    source: textbook values; sets the Si-droplet bound a_C,min = p_Si(SiC+C)/p_Si,sat; replace with a JANAF fit
+  wall_sticking:
+    value: 0.02
+    units: dimensionless
+    status: assumed
+    source: reaction probability of vapour with graphite walls toward SiC+C equilibrium (siliconisation); controls Si uptake (~25 % of source Si on the 144 mm furnace)
+    range: [0.002, 0.2]
+  wall_permeance_m_s:
+    value: 1.0e-3
+    units: m/s
+    status: assumed
+    source: Knudsen diffusion through ~10 mm isostatic graphite (porosity ~0.1, tortuosity ~3, ~1 um pores); vapour leak to the outside
+    range: [1.0e-5, 1.0e-2]
