@@ -6434,11 +6434,11 @@ function renderFields() {
   let lo = Math.min(...fin), hi = Math.max(...fin); const name = S.fldMode === 'S' ? 'div' : (S.fldMode === 'SiC2' || S.fldMode === 'Si' || S.fldMode === 'E') ? 'vap' : 'heat';
   if (S.fldMode === 'G') { lo = 0; hi = 1; } if (S.fldMode === 'E') { lo = 0.3; hi = 0.7; }
   if (S.fldMode === 'Q') lo = hi - 4; if (S.fldMode === 'S') { const m = Math.max(Math.abs(lo), Math.abs(hi)) || 1e-3; lo = -m; hi = m; }
-  const g = { rf: d.g.rf_mm, zf: d.g.zf_mm, NR: d.g.NR, NZ: d.g.NZ };
-  S.fldMap = drawGeo(cv, { grid: g, region: d.g.region, color: k => isFinite(d.v[k]) ? (S.fldMode === 'G' && d.v[k] < 0 ? '#b5c24a' : cmap(name, Math.max(0, Math.min(1, (d.v[k] - lo) / (hi - lo || 1))))) : (d.mats[d.mi[k]] === 'ambient' ? null : (d.mats[d.mi[k]] === 'coil' ? MAT.coil.color : '#151c26')) });
+  const g = { rf: d.g.rf_mm, zf: d.g.zf_mm, NR: d.g.NR, NZ: d.g.NZ }, inv = S.fldMode === 'G' ? t => 1 - t : t => t;   // graphitized = dark
+  S.fldMap = drawGeo(cv, { grid: g, region: d.g.region, color: k => isFinite(d.v[k]) ? (S.fldMode === 'G' && d.v[k] < 0 ? '#b5c24a' : cmap(name, inv(Math.max(0, Math.min(1, (d.v[k] - lo) / (hi - lo || 1)))))) : (d.mats[d.mi[k]] === 'ambient' ? null : (d.mats[d.mi[k]] === 'coil' ? MAT.coil.color : '#151c26')) });
   S.fldRange = [lo, hi, name, d];
   $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`;
-  const { ctx, w } = fitCanvas($('#fldBar')); ctx.clearRect(0, 0, w, 46); for (let x = 0; x < w; x++) { ctx.fillStyle = cmap(name, x / w); ctx.fillRect(x, 0, 1, 18); }
+  const { ctx, w } = fitCanvas($('#fldBar')); ctx.clearRect(0, 0, w, 46); for (let x = 0; x < w; x++) { ctx.fillStyle = cmap(name, inv(x / w)); ctx.fillRect(x, 0, 1, 18); }
   ctx.fillStyle = THEME.ink; ctx.font = '11px system-ui'; const lab = v => S.fldMode === 'Q' ? `1e${v.toFixed(1)} W/m³` : S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'S' ? v.toExponential(1) : S.fldMode === 'G' ? `${(100 * v).toFixed(0)} % graphitized` : S.fldMode === 'E' ? `porosity ${v.toFixed(2)}` : `${v.toFixed(2)} Pa`;
   ctx.textAlign = 'left'; ctx.fillText(lab(lo), 0, 34); ctx.textAlign = 'right'; ctx.fillText(lab(hi), w, 34);
   $('#fldNote').textContent = { T: 'True temperature (not pyrometer readings).', Q: 'Induction heat density, log scale over four decades.', SiC2: 'SiC₂ partial pressure in the growth cavity.', Si: 'Si partial pressure in the growth cavity.', S: 'Local carbon-carrier supersaturation (p_Si₂C + 2p_SiC₂)/(equilibrium at the local T) − 1; red = supersaturated, blue = undersaturated.', G: 'Graphitized share of the solid in each source (and plate) cell: carbon residue / (SiC + carbon). Olive cells are polycrystal.', E: 'Porosity of the source bed and plate: 0.65 fresh powder, down to 0.35 where it recrystallized.' }[S.fldMode];
