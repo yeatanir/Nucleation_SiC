@@ -262,7 +262,7 @@ function tickLabel(v) { const a = Math.abs(v); return a !== 0 && (a < 1e-3 || a 
 function renderResults() { renderRunCharts(); renderTiles(); setupFields(); setupSeed(); }
 function renderTiles() {
   const r = S.result; if (!r) { $('#tiles').innerHTML = ''; return; } const s = r.summary;
-  const t = [[fmt(s.final_thickness_center_mm, 1) + ' mm', 'boule thickness, centre'], [fmt(s.final_thickness_edge_mm, 1) + ' mm', 'boule thickness, edge'], [fmtE(s.peak_sigma_v), 'peak σ_v at the seed'], [fmtE(s.expected_2D_nuclei_total), 'expected 2D nuclei (default kinetics)'], [fmt(100 * s.P_step_flow_only, 1) + ' %', 'P(step flow only)'], [fmt(s.max_generator_kW, 1) + ' kW', 'max generator power'], [fmt(s.runtime_s, 1) + ' s', `runtime (${r.engine || 'browser'})`]];
+  const t = [[fmt(s.final_thickness_center_mm, 1) + ' mm', 'boule thickness, centre'], [fmt(s.final_thickness_edge_mm, 1) + ' mm', 'boule thickness, edge'], [fmtE(s.peak_sigma_v), 'peak σ_v at the seed'], [fmtE(s.expected_2D_nuclei_total), 'expected 2D nuclei (default kinetics)'], [fmt(100 * s.P_step_flow_only, 1) + ' %', 'P(step flow only)'], [fmt(s.max_generator_kW, 1) + ' kW', 'max generator power'], [s.final_source_utilization != null ? fmt(100 * s.final_source_utilization, 0) + ' %' : '—', 'source used'], [s.final_source_graphitized_frac != null ? fmt(100 * s.final_source_graphitized_frac, 0) + ' %' : '—', 'source graphitized'], [s.final_poly_mass_g != null ? fmt(s.final_poly_mass_g, 0) + ' g' : '—', 'polycrystal deposit'], [fmt(s.runtime_s, 1) + ' s', `runtime (${r.engine || 'browser'})`]];
   $('#tiles').innerHTML = t.map(([b, l]) => `<div class="tile"><b>${b}</b><span>${l}</span></div>`).join('');
 }
 function renderRunCharts() {
@@ -278,6 +278,9 @@ function renderRunCharts() {
   chart($('#chG'), { series: [{ x: t, y: sr.map(x => x.rate_center_mm_h), color: '#33e0a6', label: 'rate, centre (mm/h)' }, { x: t, y: sr.map(x => x.thickness_center_mm), color: '#e7edf5', axis: 'r', label: 'thickness (mm)' }], xlabel: 'h', right: true, zero: true });
   chart($('#chA'), { series: [{ x: t, y: sr.map(x => x.a_C_center), color: '#ffc04d', label: 'a_C centre' }, { x: t, y: sr.map(x => x.a_C_edge), color: '#ff8a3c', label: 'a_C edge' }, { x: t, y: sr.map(x => x.a_Si_max), color: '#8f7bff', label: 'a_Si max' }], xlabel: 'h', ylim: [0, 1.05] });
   chart($('#chW'), { series: [{ x: t, y: sr.map(x => x.Si_wall_uptake_mol_s), color: '#8f7bff', label: 'wall uptake' }, { x: t, y: sr.map(x => x.Si_leak_mol_s), color: '#43d9ff', label: 'leak' }], xlabel: 'h', zero: true });
+  const pc = v => v == null ? null : 100 * v;
+  chart($('#chSrc'), { series: [{ x: t, y: sr.map(x => pc(x.source_graphitized_frac)), color: '#9aa0a8', label: 'graphitized' }, { x: t, y: sr.map(x => pc(x.source_SiC_left_frac)), color: '#7f9b5a', label: 'SiC left' }, { x: t, y: sr.map(x => x.source_recryst_g), color: '#d7e3c4', axis: 'r', label: 'recrystallized (g)' }], xlabel: 'h', right: true, zero: true });
+  chart($('#chPoly'), { series: [{ x: t, y: sr.map(x => x.poly_mass_g), color: '#b5c24a', label: 'mass (g)' }, { x: t, y: sr.map(x => x.poly_seed_edge_mm), color: '#ff8a3c', axis: 'r', label: 'seed edge (mm)' }, { x: t, y: sr.map(x => x.poly_walls_mm), color: '#43d9ff', axis: 'r', label: 'walls (mm)' }], xlabel: 'h', right: true, zero: true });
 }
 
 // ---- fields
@@ -293,25 +296,30 @@ function fieldData() {
     const m = mats[mi[k]]; if (m === 'ambient' || m === 'coil') continue;
     if (mode === 'T') v[k] = snap.T_K[k] > 0 ? snap.T_K[k] - 273.15 : NaN;
     else if (mode === 'Q') v[k] = snap.Q_W_m3[k] > 0 ? Math.log10(snap.Q_W_m3[k]) : NaN;
+    else if (mode === 'G' || mode === 'E') continue;
     else if (snap.p_Pa) { const pS = snap.p_Pa; if (!(pS.SiC2[k] > 0)) continue; if (mode === 'S') { const pe = PH.peq(snap.T_K[k]); v[k] = (pS.Si2C[k] + 2 * pS.SiC2[k]) / (pe.Si2C + 2 * pe.SiC2) - 1; } else v[k] = pS[mode][k]; }
   }
+  if ((mode === 'G' || mode === 'E') && snap.bed) { const b = snap.bed; for (let q = 0; q < b.j.length; q++) v[b.j[q] * g.NR + b.i[q]] = mode === 'G' ? b.graphitized[q] : b.porosity[q]; }
+  if (mode === 'G' && snap.poly) for (const [j, i] of snap.poly.cells) v[j * g.NR + i] = -0.25;   // polycrystal cells, below the scale
   return { snap, g, v, mats, mi };
 }
 function renderFields() {
   const d = fieldData(), cv = $('#fld');
   if (!d) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText('Run a recipe to see the fields.', 20, 30); $('#fldTime').textContent = ''; chart($('#fldAxis'), { series: [] }); return; }
   const fin = [...d.v].filter(isFinite);
+  if (!fin.length && (S.fldMode === 'G' || S.fldMode === 'E')) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText(`No source-bed data at t = ${fmt(d.snap.t_h, 1)} h: the bed starts evolving once vapour transport is solved. Move the slider into growth.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
   if (!fin.length) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText(`No ${S.fldMode === 'T' || S.fldMode === 'Q' ? 'data' : 'vapour field'} at t = ${fmt(d.snap.t_h, 1)} h: transport is solved while the seed is above 1700 °C. Move the slider into the growth phase.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
-  let lo = Math.min(...fin), hi = Math.max(...fin); const name = S.fldMode === 'S' ? 'div' : (S.fldMode === 'SiC2' || S.fldMode === 'Si') ? 'vap' : 'heat';
+  let lo = Math.min(...fin), hi = Math.max(...fin); const name = S.fldMode === 'S' ? 'div' : (S.fldMode === 'SiC2' || S.fldMode === 'Si' || S.fldMode === 'E') ? 'vap' : 'heat';
+  if (S.fldMode === 'G') { lo = 0; hi = 1; } if (S.fldMode === 'E') { lo = 0.3; hi = 0.7; }
   if (S.fldMode === 'Q') lo = hi - 4; if (S.fldMode === 'S') { const m = Math.max(Math.abs(lo), Math.abs(hi)) || 1e-3; lo = -m; hi = m; }
   const g = { rf: d.g.rf_mm, zf: d.g.zf_mm, NR: d.g.NR, NZ: d.g.NZ };
-  S.fldMap = drawGeo(cv, { grid: g, region: d.g.region, color: k => isFinite(d.v[k]) ? cmap(name, (d.v[k] - lo) / (hi - lo || 1)) : (d.mats[d.mi[k]] === 'ambient' ? null : (d.mats[d.mi[k]] === 'coil' ? MAT.coil.color : '#151c26')) });
+  S.fldMap = drawGeo(cv, { grid: g, region: d.g.region, color: k => isFinite(d.v[k]) ? (S.fldMode === 'G' && d.v[k] < 0 ? '#b5c24a' : cmap(name, Math.max(0, Math.min(1, (d.v[k] - lo) / (hi - lo || 1))))) : (d.mats[d.mi[k]] === 'ambient' ? null : (d.mats[d.mi[k]] === 'coil' ? MAT.coil.color : '#151c26')) });
   S.fldRange = [lo, hi, name, d];
   $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`;
   const { ctx, w } = fitCanvas($('#fldBar')); ctx.clearRect(0, 0, w, 46); for (let x = 0; x < w; x++) { ctx.fillStyle = cmap(name, x / w); ctx.fillRect(x, 0, 1, 18); }
-  ctx.fillStyle = THEME.ink; ctx.font = '11px system-ui'; const lab = v => S.fldMode === 'Q' ? `1e${v.toFixed(1)} W/m³` : S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'S' ? v.toExponential(1) : `${v.toFixed(2)} Pa`;
+  ctx.fillStyle = THEME.ink; ctx.font = '11px system-ui'; const lab = v => S.fldMode === 'Q' ? `1e${v.toFixed(1)} W/m³` : S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'S' ? v.toExponential(1) : S.fldMode === 'G' ? `${(100 * v).toFixed(0)} % graphitized` : S.fldMode === 'E' ? `porosity ${v.toFixed(2)}` : `${v.toFixed(2)} Pa`;
   ctx.textAlign = 'left'; ctx.fillText(lab(lo), 0, 34); ctx.textAlign = 'right'; ctx.fillText(lab(hi), w, 34);
-  $('#fldNote').textContent = { T: 'True temperature (not pyrometer readings).', Q: 'Induction heat density, log scale over four decades.', SiC2: 'SiC₂ partial pressure in the growth cavity.', Si: 'Si partial pressure in the growth cavity.', S: 'Local carbon-carrier supersaturation (p_Si₂C + 2p_SiC₂)/(equilibrium at the local T) − 1; red = supersaturated, blue = undersaturated.' }[S.fldMode];
+  $('#fldNote').textContent = { T: 'True temperature (not pyrometer readings).', Q: 'Induction heat density, log scale over four decades.', SiC2: 'SiC₂ partial pressure in the growth cavity.', Si: 'Si partial pressure in the growth cavity.', S: 'Local carbon-carrier supersaturation (p_Si₂C + 2p_SiC₂)/(equilibrium at the local T) − 1; red = supersaturated, blue = undersaturated.', G: 'Graphitized share of the solid in each source (and plate) cell: carbon residue / (SiC + carbon). Olive cells are polycrystal.', E: 'Porosity of the source bed and plate: 0.65 fresh powder, down to 0.35 where it recrystallized.' }[S.fldMode];
   const ax = []; for (let j = 0; j < g.NZ; j++) { const v = d.snap.T_K[j * g.NR]; if (v > 0) ax.push([(g.zf[j] + g.zf[j + 1]) / 2, v - 273.15]); }
   chart($('#fldAxis'), { series: [{ x: ax.map(p => p[0]), y: ax.map(p => p[1]), color: '#ff8a3c', label: 'T(r=0)' }], xlabel: 'z (mm)' });
 }
@@ -399,7 +407,7 @@ function wire() {
   $('#regTable').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; S.sel = +tr.dataset.id; renderFurnacePage(); };
   const fcv = $('#fld'), ftip = $('#fldTip');
   fcv.onmousemove = e => { if (!S.fldMap || !S.fldRange) return; const d = S.fldRange[3], g = { rf: d.g.rf_mm, zf: d.g.zf_mm, NR: d.g.NR, NZ: d.g.NZ }, b = fcv.getBoundingClientRect(), c = cellAt(S.fldMap, g, e.clientX - b.left, e.clientY - b.top); if (!c || !isFinite(d.v[c.k])) { ftip.style.display = 'none'; return; }
-    const v = d.v[c.k], txt = S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'Q' ? `${(10 ** v).toExponential(2)} W/m³` : S.fldMode === 'S' ? `σ = ${v.toExponential(2)}` : `${v.toFixed(2)} Pa`;
+    const v = d.v[c.k], txt = S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'Q' ? `${(10 ** v).toExponential(2)} W/m³` : S.fldMode === 'S' ? `σ = ${v.toExponential(2)}` : S.fldMode === 'G' ? (v < 0 ? 'polycrystal' : `${(100 * v).toFixed(0)} % graphitized`) : S.fldMode === 'E' ? `porosity ${v.toFixed(3)}` : `${v.toFixed(2)} Pa`;
     ftip.innerHTML = `${txt}<br>r ${c.r.toFixed(1)}, z ${c.z.toFixed(1)} mm`; ftip.style.display = 'block'; ftip.style.left = (e.clientX - b.left) + 'px'; ftip.style.top = (e.clientY - b.top) + 'px'; };
   fcv.onmouseleave = () => ftip.style.display = 'none';
   $('#fldSlider').oninput = renderFields; $('#seedSlider').oninput = renderSeed;

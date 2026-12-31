@@ -120,13 +120,14 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
     <div class="ctl"><div class="lab"><span>Pyrometer setpoint</span><b id="vT"></b></div><input type="range" id="rT" min="1850" max="2350" step="5"></div>
     <div class="ctl"><div class="lab"><span>Growth pressure (Ar)</span><b id="vP"></b></div><input type="range" id="rP" min="0" max="1" step="0.005"></div>
     <div class="ctl"><div class="lab"><span>Growth time</span><b id="vG"></b></div><input type="range" id="rG" min="2" max="80" step="0.5"></div>
-    <div class="ctl"><div class="lab"><span>Coil height</span><b id="vC"></b></div><input type="range" id="rC" min="-60" max="60" step="2.5"></div>
+    <div class="ctl"><div class="lab"><span>Coil height</span><b id="vC"></b></div><input type="range" id="rC" min="-120" max="60" step="2.5"></div>
+    <label class="ctl small" style="display:flex;gap:8px;align-items:center;color:var(--mute)" title="Chen et al. 2026: a porous graphite plate 10 mm above the source, 3 mm thick, porosity 0.4"><input type="checkbox" id="rPlate"> Porous graphite plate over the source</label>
     <div class="btnrow"><button class="primary" id="playRun">▶ Run recipe</button><button id="playSteady" title="Steady state at the setpoint and growth pressure">Steady</button></div>
     <div class="bar" style="margin-top:10px"><i id="playBar"></i></div>
     <div class="small muted" id="playStatus" style="margin-top:6px">Drag the view to orbit; scroll to zoom.</div>
   </div>
   <div class="glass" id="hud"><h4><span>Growth front</span><span id="hudTime" style="text-transform:none;letter-spacing:0"></span></h4><div class="gauges" id="gauges"></div></div>
-  <div class="glass" id="legend3d"><span><i style="background:var(--si)"></i>Si</span><span><i style="background:var(--vap)"></i>Si₂C</span><span><i style="background:var(--sic2)"></i>SiC₂</span><span><i style="background:var(--grow)"></i>boule</span></div>
+  <div class="glass" id="legend3d"><span><i style="background:var(--si)"></i>Si</span><span><i style="background:var(--vap)"></i>Si₂C</span><span><i style="background:var(--sic2)"></i>SiC₂</span><span><i style="background:var(--grow)"></i>boule</span><span><i style="background:#b5c24a"></i>polycrystal</span><span><i style="background:#0e0e10;border:1px solid #444"></i>graphitized source</span></div>
   <div class="glass" id="timeline">
     <div class="tl-top"><button id="tlPlay" title="Replay the run" disabled>▶</button><div class="stages" id="stages"></div><span id="tlTime" class="small">—</span></div>
     <input type="range" id="scrub" min="0" max="0" value="0" step="1" aria-label="Time" disabled>
@@ -194,11 +195,13 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
    <div class="card"><h3>Growth <small>rate mm/h · thickness mm</small></h3><canvas class="c2d" id="chG" height="260"></canvas></div>
    <div class="card"><h3>Surface chemistry <small>carbon activity a_C and silicon activity a_Si at the front</small></h3><canvas class="c2d" id="chA" height="260"></canvas></div>
    <div class="card"><h3>Silicon budget <small>uptake by graphite walls and leak through them, mol/s</small></h3><canvas class="c2d" id="chW" height="260"></canvas></div>
+   <div class="card"><h3>Source evolution <small>graphitized and remaining SiC, % · recrystallized, g</small></h3><canvas class="c2d" id="chSrc" height="260"></canvas></div>
+   <div class="card"><h3>Polycrystal deposits <small>mass g · film at the seed edge and on the walls, mm</small></h3><canvas class="c2d" id="chPoly" height="260"></canvas></div>
   </div></div></div>
  <!-- fields -->
  <div class="sub" id="page-fields"><div class="cols">
   <div class="card"><h3><span>Field</span><small id="fldTime"></small></h3>
-   <div class="row small" style="margin-bottom:8px"><div class="seg" id="fldMode"><button data-m="T" class="on">Temperature</button><button data-m="Q">Induction heat</button><button data-m="SiC2">p SiC₂</button><button data-m="Si">p Si</button><button data-m="S">SiC supersaturation</button></div></div>
+   <div class="row small" style="margin-bottom:8px"><div class="seg" id="fldMode"><button data-m="T" class="on">Temperature</button><button data-m="Q">Induction heat</button><button data-m="SiC2">p SiC₂</button><button data-m="Si">p Si</button><button data-m="S">SiC supersaturation</button><button data-m="G">Source graphitization</button><button data-m="E">Source porosity</button></div></div>
    <div class="geo-wrap"><canvas class="c2d" id="fld" height="640"></canvas><div class="tip" id="fldTip"></div></div>
    <input type="range" id="fldSlider" min="0" max="0" value="0" style="margin-top:10px" aria-label="Time"></div>
   <div class="stack"><div class="card"><h3>Colour scale</h3><canvas class="c2d" id="fldBar" height="46"></canvas><p class="small muted" id="fldNote" style="margin:8px 0 0"></p></div>

@@ -183,9 +183,10 @@ The earlier hazard used one terrace width for the whole seed: the nominal 3.6 nm
   run maximum. Because the absolute nucleus count scales as exp(−β²…), the margin is the robust number to watch.
 
 Generic 150 mm furnace, full recipe:
-- During growth the facet is 60–100 mm across, 10–45 mm off-centre on the up-step side. δ ≈ 3 mm, G_T ≈ 1.6–2 K/mm in the
-  crystal, maximum front slope 12°.
-- The margin peaks at 0.42 (4H), 0.38 (6H) and 0.36 (3C) at the start of growth. Expected nuclei ≈ 1e-38: clean step flow.
+- During growth the facet is 18–88 mm across, 38–72 mm off-centre on the up-step side (the polycrystal ring slows the
+  seed rim, so the facet sits far out). δ ≈ 0.3–3 mm, G_T ≈ 1.9–2.5 K/mm in the crystal, maximum front slope 10°.
+- The margin peaks at 0.37 (4H), 0.33 (6H) and 0.32 (3C) about 2 h into growth. Expected nuclei ≈ 1e-48: clean step flow.
+  (Numbers for the current generic furnace: coil −60 mm, 5 Torr, reacting source bed.)
 
 ### Seed-edge guardrail (Yang et al. 2022)
 
@@ -206,8 +207,8 @@ the generic furnace are in the README table. The ramp shape moves peak σ by und
 | quantity | open source | model |
 |---|---|---|
 | p_Si over SiC at 2500 K | Lilov: 1.4 Torr = 187 Pa, ×2.6 per 100 K (quoted in arXiv:1103.3552) | 126 Pa, ×2.6 per 100 K |
-| growth rate | 0.34–0.38 mm/h at 20 mbar, 75 mm (Arzig et al., arXiv:1912.06506); 0.1–0.3 mm/h at 5–20 mbar; 0.2–2.5 mm/h at 2–50 Torr (US 6,780,243) | 0.34 mm/h at 3 Torr (generic) |
-| facet slope at rim | ~10°, rising to ~20° on the flanks (Arzig et al.) | max front slope 12° |
+| growth rate | 0.34–0.38 mm/h at 20 mbar, 75 mm (Arzig et al., arXiv:1912.06506); 0.1–0.3 mm/h at 5–20 mbar; 0.2–2.5 mm/h at 2–50 Torr (US 6,780,243) | 0.2 mm/h at 5 Torr (generic, porous source bed) |
+| facet slope at rim | ~10°, rising to ~20° on the flanks (Arzig et al.) | max front slope 10° |
 | facet steps | 0.5 nm half-unit-cell trains on the C-facet (Materials 14, 6816) | spiral arms 0.5 nm |
 | where inclusions form | at early stages and on facets (US 8,410,488); at the facet–flank transition behind step pile-ups (MSF 1062, 89) | margin highest at start-up, hazard concentrated on the facet |
 | TSD density | ~1 × 10³ cm⁻² (Arzig et al., Table 1) | used as the spiral supply |
@@ -253,6 +254,27 @@ let us compare its calibrated conductivities and emissivities with ours.
   13 mm at the edge.
 * **Edge energy and x_s:** priors (see the physics-corrections note).
 
+## Source bed, polycrystal and calibration (31 December 2026)
+
+Full physics and numbers: README §8–10. In short:
+
+* **Source bed** (`source_bed.py`, `bed.js`): the powder is a porous Hertz–Knudsen bed inside the vapour domain. Per cell
+  it keeps SiC, residual carbon and liquid Si (exact Si and C bookkeeping); carbon-buffered grains (a_C = 1) graphitize,
+  carbon-free grains stay stoichiometric; pores close at ε = 0.35; D ε^1.5 and a composition-dependent conductivity
+  feed back on transport and heat. Stats per output: `source_SiC_left_frac`, `source_graphitized_frac`,
+  `source_utilization`, `source_recryst_g`, `source_porosity_min`; snapshots carry the per-cell map (`fields[].bed`).
+* **Porous plate**: `process.porous_plate = {gap_mm, thickness_mm, porosity}` inserts Chen's PG plate as a bed with a
+  graphite skeleton. Generic furnace: +30 % crystal, +28 % source use (Chen: +33 %, +29 %).
+* **Polycrystal** (`poly_deposit.py`): wall siliconization dose → passivation α_w/(1 + δ/δ0); nucleation by the Yang
+  rate or on a siliconized face with σ_wall > 0; stoichiometric growth; cells fill when Σ h·A ≥ V and join the heat
+  and transport meshes. Snapshots carry `fields[].poly` (films and filled cells).
+* **Calibration** (`surrogate.py`, `scripts/calibrate_taucher.py`): SE-ARD GP, one-at-a-time sensitivity, Metropolis
+  posterior; reproduces Taucher et al. 2024 Tables 2–3. `sample_model` builds the surrogate for this model's own
+  parameters.
+* **Generic example furnace**: the coil now sits 60 mm lower (`coil.shift_mm = -60`) so the bottom corner of the source is
+  its hottest point, as in industrial hot zones and in Chen's furnace; growth pressure 5 Torr (667 Pa). With the coil
+  centred, the bottom of the source was colder than the seed and the porous bed fed the seed's own vapour back into it.
+
 ## Studio 7
 
 The front screen is a live 3D cutaway of the furnace (three.js r147, bundled in the HTML so it works offline).
@@ -272,6 +294,11 @@ During a run, the engine streams frames every 0.5 h of simulated time. The **ris
 * Si-droplet risk (a_Si) and graphite-inclusion risk (a_C)
 * front shape (edge/centre rate)
 * Si uptake by the walls
+* source graphitized (% of volume), source SiC left (% of charge), polycrystal deposit (g)
+
+The source in the cut plane and on the 3D surfaces darkens to charcoal as it graphitizes and turns pale where it
+recrystallizes; polycrystal is drawn in olive, films at their true thickness and filled cells as solid crust. The console
+has a porous-plate toggle; the plate turns from graphite grey to green as SiC fills its pores.
 
 Event toasts mark stage changes, regime flips and milestones. Afterwards the timeline scrubs or replays the run.
 The Studio 6 instruments live under **Analyze**, which adds charts for a_C, a_Si and the silicon budget.

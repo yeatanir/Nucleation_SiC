@@ -55,7 +55,7 @@ def architecture():
     b = [text(28, 40, "From a furnace drawing to atoms: one chain of physics", 20, INK, 700),
          text(28, 62, "Every arrow passes computed numbers, not assumptions; the browser studio runs the same engine as Python.", 13, MUTE)]
     b.append(box(28, 90, 230, 150, "Your furnace", ["DXF half-section → furnace.json", "regions, materials, roles", "coil, pyrometers, recipe", "(plug and play, any geometry)"], MUTE))
-    b.append(box(300, 90, 330, 150, "Furnace solver  (sic_pvt.reactor)", ["induction: ψ = rA_φ, eddy-current heating", "heat: implicit FV + PID + felt ageing", "S2S radiosity in the growth cavity", "Si, Si₂C, SiC₂ transport + Stefan flow", "Si:C activity balance, reactive walls"], HEAT))
+    b.append(box(300, 90, 330, 170, "Furnace solver  (sic_pvt.reactor)", ["induction: ψ = rA_φ, eddy-current heating", "heat: implicit FV + PID + felt ageing", "S2S radiosity in the growth cavity", "Si, Si₂C, SiC₂ transport + Stefan flow", "porous source bed: graphitization, plate", "polycrystal + wall siliconization"], HEAT))
     b.append(box(672, 90, 400, 150, "Growth front (per ring, every output)", ["T, σ = √(p_Si p_SiC₂ / eq) − 1, growth rate", "a_C, a_Si: C-rich (inclusions) / Si-rich (droplets)", "axial gradient in the crystal, wall S (edge)", "boule thickness h(r, t)"], GROW))
     b.append(box(28, 300, 330, 170, "Boule & facet map (r, φ)", ["local tilt tan θ = |tan θ₀ x̂ − ∇h|", "Brice facet: (0001) cut lagging δ", "terraces: h_BL/tan θ (flank), 19 r* (facet)", "2D hazard H_α = ∫ J_α dt per polytype", "nucleation margin, seed-edge guardrail"], FACET))
     b.append(box(386, 300, 330, 170, "Morphology (nm–µm)", ["BCF step train, 4H step pairing", "step bunching, terrace spread", "facet growth spiral, 0.5 nm arms", "CNT island size N*, barrier ΔG*"], SI2C))
@@ -63,9 +63,11 @@ def architecture():
     for x1, y1, x2, y2 in ((258, 165, 298, 165), (630, 165, 670, 165), (872, 240, 193, 298), (872, 240, 551, 298), (872, 240, 908, 298)):
         b.append(arrow(x1, y1, x2, y2, MUTE))
     b.append(arrow(358, 385, 384, 385, MUTE)); b.append(arrow(716, 385, 742, 385, MUTE))
-    b.append(f"<rect x='28' y='496' width='1044' height='44' rx='10' fill='#f1f5f9' stroke='{LINE}'/>")
-    b.append(text(48, 523, "Python engine  ≡  browser engine (studio/src/engine): same equations, same discretisation; parity tests agree to ~1e-9 on boule, facet, margins.", 13, INK))
-    return svg(1100, 560, "".join(b), "Model architecture")
+    b.append(f"<rect x='28' y='496' width='1044' height='44' rx='10' fill='#fff7ed' stroke='{HEAT}'/>")
+    b.append(text(48, 523, "Calibration: GP surrogate of the pyrometer readings → sensitivity sweep → Metropolis posterior of material parameters vs furnace logs (Taucher 2024).", 13, INK))
+    b.append(f"<rect x='28' y='552' width='1044' height='44' rx='10' fill='#f1f5f9' stroke='{LINE}'/>")
+    b.append(text(48, 579, "Python engine  ≡  browser engine (studio/src/engine): same equations, same discretisation; parity tests agree to ~1e-9 on boule, facet, source bed, polycrystal.", 13, INK))
+    return svg(1100, 616, "".join(b), "Model architecture")
 
 
 # ---------------------------------------------------------------- 2. furnace physics

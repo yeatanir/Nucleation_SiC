@@ -6,6 +6,7 @@
 const PH = (typeof module !== 'undefined' && module.exports) ? require('./physics.js') : root.SiCPhys;
 const GE = (typeof module !== 'undefined' && module.exports) ? require('./geometry.js') : root.SiCGeom;
 const RA = (typeof module !== 'undefined' && module.exports) ? require('./radiation.js') : root.SiCRad;
+const BD = (typeof module !== 'undefined' && module.exports) ? require('./bed.js') : root.SiCBed;
 const { SIG, MATERIALS } = PH;
 const MU0 = 4e-7 * Math.PI;
 
@@ -208,6 +209,7 @@ function pyrometers(c) {
 // ------------------------------------------------------------------ furnace
 function createFurnace(spec, cs) {
   const c = createCase(spec, cs), N = c.N, NR = c.NR, W = NR;
+  if (BD.addPorousPlate(spec, c, cs)) c.refresh();   // Chen 2026 porous graphite plate over the source
   const coil = spec.coil || {}, b = spec.boundary || {}, ag = spec.ageing || {}, ctl = spec.control || {};
   const F = { spec, cs, case: c, opt: Object.assign({}, PH.THERMAL_DEFAULTS, spec.thermal || {}), freq: coil.frequency_hz ?? 1e4, Pmax: coil.max_power_W ?? 49500, eff: coil.efficiency ?? 0.58, shift: coil.shift_mm ?? 0,
     Tamb: b.T_ambient_K ?? 300, Tcold: b.T_cold_K ?? 300, hContact: b.contact_htc ?? 500, hConvAtm: b.convection_htc_atm ?? 2, degRate: ag.rate_per_h ?? 0.07, degMax: ag.max ?? 1 };
@@ -233,6 +235,13 @@ function createFurnace(spec, cs) {
       if (m === 'graphite_felt' || m === 'rigid_felt') { kr[k] *= o.felt_anisotropy_r; kz[k] *= o.felt_anisotropy_z; }
       if (c.gas[k] && !c.s2sCav[k]) { const rad = 4 * SIG * t * t * t * fe; kr[k] += rad * c.Lr[k]; kz[k] += rad * c.Lz[k]; }
       C[k] = MATERIALS[m].rho * PH.heatCapacity(m, t) * c.vol[k];
+    }
+    const bed = F.bed;   // reacting source / plate: conductivity and density from the current composition
+    if (bed && bed.mask.length === N) {
+      const fr3 = bed.fractions();
+      for (let k = 0; k < N; k++) { if (!bed.mask[k] || !c.active[k]) continue; const t = T[k], kb = bed.conductivity(k, t, PH.kSiC(t), PH.kAr(t), PH.kGraph(t), fr3);
+        kr[k] = kb; kz[k] = kb; if (cs.material[k] === 'graphite_felt' || cs.material[k] === 'rigid_felt') { kr[k] *= F.opt.felt_anisotropy_r; kz[k] *= F.opt.felt_anisotropy_z; }
+        C[k] = (fr3[0][k] * 3210 + fr3[1][k] * bed.rhoRes[k]) * PH.heatCapacity(cs.material[k], t) * c.vol[k]; }
     }
   }
   function assemble(dt) {

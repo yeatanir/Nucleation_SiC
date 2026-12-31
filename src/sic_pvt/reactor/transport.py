@@ -40,6 +40,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
+from .source_bed import SourceBed, M_SIC as M_SIC_KG, RHO_SIC as RHO_SIC_KG
 from ..source_thermodynamics import GraphiteBufferedSiCSource
 from ..surface_kinetics import MOLAR_MASS_KG_MOL, R_GAS, chapman_enskog_diffusivity_m2_s
 
@@ -95,7 +96,7 @@ class TransportResult:
 
 
 def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, alpha: float | None = None,
-                    max_iter: int = 80, tol: float = 3e-6) -> TransportResult | None:
+                    max_iter: int = 150, tol: float = 3e-6) -> TransportResult | None:
     case, cg = furnace.case, furnace.cg
     src = source or GraphiteBufferedSiCSource()
     proc = furnace.spec.get("process", {})
@@ -111,24 +112,33 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     NZ, NR = case.NZ, case.NR
     T = furnace.T
     P = max(float(furnace.pressure), 1.0)
+    bed_obj = getattr(furnace, "bed", None)
+    if bed_obj is None or bed_obj.mask.shape != cav.shape:
+        furnace.bed = bed_obj = SourceBed(furnace)
+    bedm = bed_obj.mask & case.active
+    dom = cav | bedm                                   # vapour domain: growth cavity + porous source/plate
     idx = -np.ones((NZ, NR), int)
-    idx[cav] = np.arange(int(cav.sum()))
-    n = int(cav.sum())
-    src_cell = (cg.role == "source") & case.active
+    idx[dom] = np.arange(int(dom.sum()))
+    n = int(dom.sum())
     xtal = (cg.material == "sic_crystal") & case.active
-    wall_ok = case.active & ~cav & ~src_cell & ~xtal & np.isin(cg.material, REACTIVE_WALLS)
+    poly_cell = (cg.role == "poly") & case.active
+    wall_ok = case.active & ~dom & ~xtal & ~poly_cell & np.isin(cg.material, REACTIVE_WALLS)
+    nucleated = getattr(furnace, "_poly_nucleated", set()) & getattr(furnace, "_poly_active", set())
 
     # boundary faces of cavity cells (vectorised)
     FJ, FI, FJ2, FI2, FD = [], [], [], [], []
     for (dj, di, d) in ((0, 1, 0), (0, -1, 1), (1, 0, 2), (-1, 0, 3)):
-        J, I = np.nonzero(cav)
+        J, I = np.nonzero(dom)
         jj, ii = J + dj, I + di
         ok = (jj >= 0) & (jj < NZ) & (ii >= 0) & (ii < NR)
         J, I, jj, ii = J[ok], I[ok], jj[ok], ii[ok]
-        keep = ~cav[jj, ii]
+        keep = ~dom[jj, ii]
         FJ.append(J[keep]); FI.append(I[keep]); FJ2.append(jj[keep]); FI2.append(ii[keep]); FD.append(np.full(int(keep.sum()), d))
     FJ, FI, FJ2, FI2, FD = map(np.concatenate, (FJ, FI, FJ2, FI2, FD))
-    kind = np.where(src_cell[FJ2, FI2], 0, np.where(xtal[FJ2, FI2], 1, np.where(wall_ok[FJ2, FI2], 2, -1)))
+    kind = np.where(xtal[FJ2, FI2], 1, np.where(poly_cell[FJ2, FI2], 3, np.where(wall_ok[FJ2, FI2], 2, -1)))
+    if nucleated:                                       # polycrystal has nucleated on these graphite faces
+        nuc = np.array([(int(a), int(b), int(c_)) in nucleated for a, b, c_ in zip(FJ2, FI2, FD)], bool)
+        kind = np.where((kind == 2) & nuc & cav[FJ, FI], 3, kind)
     use = (kind >= 0) & ~((kind == 2) & (wall_mode == "inert"))
     FJ, FI, FJ2, FI2, FD, kind = FJ[use], FI[use], FJ2[use], FI2[use], FD[use], kind[use]
     radial = FD <= 1
@@ -145,14 +155,38 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     CA = np.array([C_ATOMS[s_] for s_ in SPECIES], float)
     MM = np.array([MOLAR_MASS_KG_MOL[s_] for s_ in SPECIES], float)
     kHK = 1.0 / np.sqrt(2 * np.pi * MM[None, :] * R_GAS * Ts[:, None])
-    GR = np.where((kind == 2)[:, None], a_wall, a) * kHK
+    # graphite walls passivate as they siliconize: Si must diffuse through the SiC conversion layer they grow,
+    # α_eff = α_wall / (1 + δ/δ0), δ = n_Si M_SiC/ρ_SiC from the Si dose taken up so far (parabolic growth)
+    dose = getattr(furnace, "_wall_dose", {})
+    d0 = float(proc.get("wall_passivation_um", 30.0)) * 1e-6
+    pas = np.ones(len(kind))
+    if dose and d0 > 0:
+        pas = np.array([1.0 / (1.0 + dose.get((int(a_), int(b_), int(c_)), 0.0) * M_SIC_KG / RHO_SIC_KG / d0) if kd == 2 else 1.0
+                        for a_, b_, c_, kd in zip(FJ2, FI2, FD, kind)])
+    GR = np.where((kind == 2)[:, None], a_wall * pas[:, None], a) * kHK
     GL = np.where((kind == 2)[:, None], k_leak / (R_GAS * Ts)[:, None], 0.0) * np.ones((1, 3))
-    is_x = kind == 1
+    is_x = (kind == 1) | (kind == 3)                    # crystal and polycrystal share the Si:C surface chemistry
     aCmin = np.where(is_x, src.partial_pressure_pa(Ts)["Si"] / p_si_liquid(Ts), 1.0)
     # warm start from the previous call on this furnace: a_C by face position, x_v by cell
     state = getattr(furnace, "_transport_state", None)
-    peq_cells = src.partial_pressure_pa(np.where(cav, T, 2000.0))
-    x_eq = np.where(cav, np.clip(sum(peq_cells[s_] for s_ in SPECIES) / P, 0.0, 0.9), 0.0)
+    peq_cells = src.partial_pressure_pa(np.where(dom, T, 2000.0))
+    x_eq = np.where(dom, np.clip(sum(peq_cells[s_] for s_ in SPECIES) / P, 0.0, 0.9), 0.0)
+    # porous bed: Bruggeman diffusivity and Hertz-Knudsen exchange with the grains (Chen 2026 ESI eqs 2-6)
+    _, _, eps_b = bed_obj.fractions()
+    porf = np.where(bedm, np.maximum(eps_b, bed_obj.p["pore_close"]) ** 1.5, 1.0)
+    a_sub, a_dep = bed_obj.exchange_area()
+    bj, bi = np.nonzero(bedm)
+    bk = idx[bj, bi]
+    Tb = T[bj, bi].astype(float)
+    peq_b = src.partial_pressure_pa(Tb)
+    PEQB = np.stack([np.asarray(peq_b[s_], float) for s_ in SPECIES], 1)             # (nb, 3)
+    KB0 = bed_obj.p["source_sticking"] * case.vol[bj, bi][:, None] / np.sqrt(2 * np.pi * MM[None, :] * R_GAS * Tb[:, None])
+    KB = KB0 * a_sub[bj, bi][:, None]                  # lagged: sublimation area until a cell turns out to condense
+    PB = PEQB.copy()
+    hasC = bed_obj.has_carbon()[bj, bi]                # free carbon: SiC + C buffered (a_C = 1); else stoichiometric
+    aCminB = PEQB[:, 0] / p_si_liquid(Tb) if len(bk) else np.zeros(0)
+    prevB = (state or {}).get("aCB", {})
+    aCB = np.array([1.0 if hc else min(1.0, max(am, prevB.get((int(j), int(i)), 1.0))) for j, i, hc, am in zip(bj, bi, hasC, aCminB)])
     aC = np.ones(nf)
     xW = np.ones(nf)                       # walls: a_Si / a_Si(SiC+C); 1 = siliconising (SiC + C), < 1 = bare graphite
     is_w = kind == 2
@@ -164,11 +198,11 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
         pw = state.get("xW", {})
         xW = np.clip(np.array([pw.get((int(j), int(i), int(d)), 1.0) for j, i, d in zip(FJ, FI, FD)]), 1e-12, 1.0)
         xp = state["x_v"]
-        x_v = np.where(cav & (xp > 0), np.clip(xp * min(1.0, state["P"] / P), 0.0, 0.9), x_eq)
+        x_v = np.where(dom & (xp > 0), np.clip(xp * min(1.0, state["P"] / P), 0.0, 0.9), x_eq)
     A_e = 2 * np.pi * case.rf[None, 1:-1] * case.dz[:, None]
     A_n = np.broadcast_to((np.pi * (case.rf[1:] ** 2 - case.rf[:-1] ** 2))[None, :], (NZ - 1, NR))
-    m_e = cav[:, :-1] & cav[:, 1:]
-    m_n = cav[:-1, :] & cav[1:, :]
+    m_e = dom[:, :-1] & dom[:, 1:]
+    m_n = dom[:-1, :] & dom[1:, :]
     aa, bb = idx[:, :-1][m_e], idx[:, 1:][m_e]
     cc, dd = idx[:-1, :][m_n], idx[1:, :][m_n]
     rows = np.concatenate([aa, bb, cc, dd]); cols = np.concatenate([bb, aa, dd, cc])
@@ -182,7 +216,7 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     def solve_species():
         pstar = surface_pstar()
         for q, s_ in enumerate(SPECIES):
-            g = diffusivity(s_, T, P, dmodel) / np.maximum(1e-3, 1.0 - x_v) / (R_GAS * T)
+            g = porf * diffusivity(s_, T, P, dmodel) / np.maximum(1e-3, 1.0 - x_v) / (R_GAS * T)
             G = (A_e / (case.dr[None, :-1] / (2 * g[:, :-1]) + case.dr[None, 1:] / (2 * g[:, 1:])))[m_e]
             G2 = (A_n / (case.dz[:-1, None] / (2 * g[:-1, :]) + case.dz[1:, None] / (2 * g[1:, :])))[m_n]
             diag = np.zeros(n)
@@ -194,20 +228,35 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
             np.add.at(diag, k, area * gi * (GR[:, q] + GL[:, q]) / den)
             rhs = np.zeros(n)
             np.add.at(rhs, k, area * gi * GR[:, q] * pstar[:, q] / den)
+            if len(bk):
+                np.add.at(diag, bk, KB[:, q]); np.add.at(rhs, bk, KB[:, q] * PEQB[:, q] * aCB ** EXP[q])
             A = sp.csr_matrix((np.concatenate([-G, -G, -G2, -G2]), (rows, cols)), shape=(n, n)) + sp.diags(diag + 1e-30)
             pc[s_] = spla.spsolve(A.tocsc(), rhs) if n > 1 else rhs / diag
             PC[:, q] = pc[s_][k]
+            if len(bk):
+                PB[:, q] = pc[s_][bk]
     for it in range(1, max_iter + 1):
         solve_species()
         x_new = np.zeros_like(x_v)
-        x_new[cav] = np.clip(sum(pc[s_] for s_ in SPECIES) / P, 0.0, 0.9)
+        x_new[dom] = np.clip(sum(pc[s_] for s_ in SPECIES) / P, 0.0, 0.9)
         dx = float(np.max(np.abs(x_new - x_v)))
-        x_v = np.where(cav, 0.5 * x_v + 0.5 * x_new, x_v)
+        x_v = np.where(dom, 0.5 * x_v + 0.5 * x_new, x_v)
+        if len(bk) and it <= 20:                       # condensing cells use the full solid area (frozen after 20 sweeps)
+            KB_new = KB0 * np.where(PB > PEQB * aCB[:, None] ** EXP[None, :], a_dep[bj, bi][:, None], a_sub[bj, bi][:, None])
+            if not np.array_equal(KB_new, KB):
+                KB = KB_new
+                dx = max(dx, 1.0)
         da = 0.0
+        if len(bk) and (~hasC).any():                  # carbon-free grains: stoichiometric a_C (like the seed)
+            nc = ~hasC
+            a_new = _stoichiometric_aC(PEQB[nc], np.full((int(nc.sum()), 3), 1e30), KB[nc], PB[nc], aCminB[nc], EXP, SI - CA)
+            la = 0.3 * np.log(aCB[nc]) + 0.7 * np.log(a_new)
+            da = max(da, float(np.max(np.abs(la - np.log(aCB[nc])))))
+            aCB[nc] = np.exp(la)
         if stoich and is_x.any():
             a_new = _stoichiometric_aC(PEQ[is_x], GI[is_x], GR[is_x], PC[is_x], aCmin[is_x], EXP, SI - CA)
             la = 0.3 * np.log(aC[is_x]) + 0.7 * np.log(a_new)
-            da = float(np.max(np.abs(la - np.log(aC[is_x]))))
+            da = max(da, float(np.max(np.abs(la - np.log(aC[is_x])))))
             aC[is_x] = np.exp(la)
         if is_w.any():                     # bare graphite exchanges no net Si; SiC forms only where Si would deposit
             x_new_w = _wall_xSi(PEQ[is_w], GI[is_w], GR[is_w], GL[is_w], PC[is_w], SI)
@@ -219,12 +268,12 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     solve_species()                       # final pass consistent with the converged a_C and x_v (exact budgets)
     furnace._transport_state = {"aC": {(int(j), int(i), int(d)): float(v) for j, i, d, v in zip(FJ[is_x], FI[is_x], FD[is_x], aC[is_x])},
                                 "xW": {(int(j), int(i), int(d)): float(v) for j, i, d, v in zip(FJ[is_w], FI[is_w], FD[is_w], xW[is_w])},
-                                "x_v": x_v.copy(), "P": P}
+                                "x_v": x_v.copy(), "P": P, "aCB": {(int(j), int(i)): float(v) for j, i, v in zip(bj, bi, aCB)}}
 
     p_out = {}
     for s_ in SPECIES:
         fld = np.full((NZ, NR), np.nan)
-        fld[cav] = pc[s_]
+        fld[dom] = pc[s_]
         p_out[s_] = fld
     pstar = surface_pstar()
     PF = (GI * PC + GR * pstar) / (GI + GR + GL)
@@ -235,12 +284,13 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     budget = {"Si": {}, "C": {}}
     for lab, vec in (("Si", SI), ("C", CA)):
         Jx = JW @ vec
-        budget[lab]["source"] = float(-(Jx * area)[kind == 0].sum())
+        budget[lab]["source"] = float(((KB * (PEQB * aCB[:, None] ** EXP[None, :] - PB)) @ vec).sum()) if len(bk) else 0.0
         budget[lab]["crystal"] = float((Jx * area)[kind == 1].sum())
+        budget[lab]["poly"] = float((Jx * area)[kind == 3].sum())
         budget[lab]["wall"] = float((Jx * area)[kind == 2].sum())
         budget[lab]["leak"] = float(((JL @ vec) * area)[kind == 2].sum())
     front_rows = []
-    for q in np.nonzero(is_x & (FD == 2))[0]:
+    for q in np.nonzero((kind == 1) & (FD == 2))[0]:    # seed/boule front only (poly faces are reported below)
         pf = {s_: float(PF[q, m]) for m, s_ in enumerate(SPECIES)}
         peq = {s_: float(PEQ[q, m]) for m, s_ in enumerate(SPECIES)}
         sig = math.sqrt(max(pf["Si"], 0.0) * max(pf["SiC2"], 0.0) / (peq["Si"] * peq["SiC2"])) - 1.0
@@ -265,11 +315,26 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     fr_ = np.where(FD[wq] == 0, case.rf[FI[wq] + 1], np.where(FD[wq] == 1, case.rf[FI[wq]], case.rc[FI[wq]]))
     fz_ = np.where(FD[wq] == 2, case.zf[FJ[wq] + 1], np.where(FD[wq] == 3, case.zf[FJ[wq]], case.zc[FJ[wq]]))
     wall_rows = [{"r_mm": float(fr_[m] * 1e3), "z_mm": float(fz_[m] * 1e3), "T_K": float(Ts[q]), "sigma": float(sw[m]),
-                  "J_Si": float(JSi[q]), "area_m2": float(area[q])} for m, q in enumerate(wq)]
+                  "J_Si": float(JSi[q]), "area_m2": float(area[q]), "key": (int(FJ2[q]), int(FI2[q]), int(FD[q])),
+                  "cavity": bool(cav[FJ[q], FI[q]])} for m, q in enumerate(wq)]
+    # polycrystal faces: deposition rate and the gas cell they grow into
+    pq = np.nonzero(kind == 3)[0]
+    poly_rows = [{"key": (int(FJ2[q]), int(FI2[q]), int(FD[q])), "gas": (int(FJ[q]), int(FI[q])), "T_K": float(Ts[q]),
+                  "r_mm": float((case.rf[FI[q] + 1] if FD[q] == 0 else case.rf[FI[q]] if FD[q] == 1 else case.rc[FI[q]]) * 1e3),
+                  "z_mm": float((case.zf[FJ[q] + 1] if FD[q] == 2 else case.zf[FJ[q]] if FD[q] == 3 else case.zc[FJ[q]]) * 1e3),
+                  "J_Si": float(JSi[q]), "J_C": float(JC[q]), "area_m2": float(area[q]), "a_C": float(aC[q]),
+                  "rate_m_s": float(min(JSi[q], JC[q]) * M_SIC / RHO_SIC),
+                  "sigma": float(math.sqrt(max(PF[q, 0], 0.0) * max(PF[q, 2], 0.0) / (PEQ[q, 0] * PEQ[q, 2])) - 1.0)} for q in pq]
+    RB = KB * (PEQB * aCB[:, None] ** EXP[None, :] - PB) if len(bk) else np.zeros((0, 3))
+    si_out = np.zeros((NZ, NR)); c_out = np.zeros((NZ, NR))
+    if len(bk):
+        si_out[bj, bi] = RB @ SI
+        c_out[bj, bi] = RB @ CA
     Tc = T[cav]
     zc = case.zc[np.nonzero(cav.any(axis=1))[0]]
     Ra = rayleigh_argon(float(Tc.mean()), float(Tc.max() - Tc.min()), float(zc.max() - zc.min() + case.dz.mean()), P)
-    return TransportResult(p_out, {"faces": front_rows, "walls": wall_rows}, x_v, budget["C"]["source"], budget["C"]["crystal"], budget, Ra, it)
+    return TransportResult(p_out, {"faces": front_rows, "walls": wall_rows, "poly": poly_rows, "bed": {"si_out": si_out, "c_out": c_out}},
+                           x_v, budget["C"]["source"], budget["C"]["crystal"], budget, Ra, it)
 
 
 def _wall_xSi(PEQ, GI, GR, GL, PC, SI):

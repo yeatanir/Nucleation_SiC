@@ -23,7 +23,8 @@ import scipy.sparse.linalg as spla
 
 from .induction import solve_induction
 from .radiation import build_enclosure
-from .materials import MATERIALS, SIGMA_SB, ThermalOptions, conductivity, heat_capacity
+from .materials import MATERIALS, SIGMA_SB, ThermalOptions, conductivity, heat_capacity, k_argon, k_graphite, k_sic
+from .source_bed import M_SIC, RHO_SIC, add_porous_plate
 from .spec import CaseGeometry, resolve
 
 RECIPE_DEFAULTS = {"Tset": 2050.0, "tHeat": 5.2, "tPump": 0.5, "tGrow": 19.6, "Tset2": 1960.0, "tGrow2": 4.7, "tCool": 34.0,
@@ -309,6 +310,8 @@ class Furnace:
         th = spec.get("thermal", {})
         self.opt = ThermalOptions(**{k: v for k, v in th.items() if k in ThermalOptions.__dataclass_fields__})
         self.case = ThermalCase(spec, self.cg, self.opt)
+        if add_porous_plate(spec, self.case, self.cg):       # Chen 2026 porous graphite plate over the source
+            self.case.refresh_geometry()
         c = spec["coil"]
         self.freq = float(c.get("frequency_hz", 1e4))
         self.Pmax = float(c.get("max_power_W", 49500.0))
@@ -371,6 +374,13 @@ class Furnace:
             k[m] = conductivity(key, self.T[m], o)
             cp[m] = heat_capacity(key, self.T[m])
             rho[m] = MATERIALS[key].rho
+        bed = getattr(self, "bed", None)
+        if bed is not None and bed.mask.shape == k.shape:     # reacting source / plate: conductivity from composition
+            m = bed.mask & c.active
+            kb = bed.conductivity(self.T, k_sic(self.T), k_argon(self.T), k_graphite(self.T))
+            k[m] = kb[m]
+            f_sic, f_res, eps = bed.fractions()
+            rho[m] = (f_sic * RHO_SIC + f_res * bed.rho_res)[m]
         kr, kz = k.copy(), k.copy()
         felt = np.isin(mat, ["graphite_felt", "rigid_felt"])
         kr[felt] *= o.felt_anisotropy_r

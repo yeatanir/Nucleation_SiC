@@ -4,7 +4,8 @@ A multiscale model of 4H-SiC physical-vapour-transport (PVT) growth. It goes fro
 Si:C chemistry, to the growth front. From there it follows the boule and its (000-1) facet, the steps on the surface, and the
 atoms in them. It answers one practical question at every scale: **where and when does growth leave clean 4H step flow?**
 That happens through carbon inclusions, Si droplets, 2D nucleation of foreign polytypes on the facet, and polycrystal at the
-seed edge.
+seed edge. Around the crystal, it follows how the powder source graphitizes and recrystallizes, how polycrystal crusts grow
+on the holder, walls and an optional porous plate, and it calibrates furnace material parameters against pyrometer logs.
 
 The same engine runs in Python (`sic_pvt.reactor`) and in the browser (**SiC Growth Studio 7**, one self-contained HTML file).
 
@@ -24,6 +25,9 @@ The same engine runs in Python (`sic_pvt.reactor`) and in the browser (**SiC Gro
    5. [Seed-edge polycrystal guardrail](#5-seed-edge-polycrystal-guardrail)
    6. [Start-up and the pressure ramp](#6-start-up-and-the-pressure-ramp)
    7. [Morphology and atoms windows](#7-morphology-and-atoms-windows)
+   8. [The source: graphitization, recrystallization, porous plate](#8-the-source-graphitization-recrystallization-porous-plate)
+   9. [Polycrystal on the holder, walls and plate](#9-polycrystal-on-the-holder-walls-and-plate)
+   10. [Calibrating material parameters: GP surrogate and MCMC](#10-calibrating-material-parameters-gp-surrogate-and-mcmc)
 4. [Validation and open-data checks](#validation-and-open-data-checks)
 5. [What is calibrated, what is assumed](#what-is-calibrated-what-is-assumed)
 6. [Repository map](#repository-map)
@@ -43,6 +47,7 @@ sic-pvt import my_furnace.dxf -o furnaces/mine/furnace.json   # your own hot zon
 sic-pvt check  furnaces/mine/furnace.json --png preview.png   # see what was recognised
 sic-pvt run    furnaces/mine/furnace.json -o outputs/run1     # full recipe: heat-up → growth → cool-down
 python scripts/leoben_benchmark.py furnaces/mine/furnace.json --rays --paper   # cross-checks vs Ramadan et al. 2026
+python scripts/calibrate_taucher.py data/private/taucher2024                    # GP + MCMC calibration (Taucher et al. 2024)
 ```
 
 A DXF half-section of any hot zone becomes a `furnace.json`: regions, materials, roles (seed, source, growth cavity), coil,
@@ -56,7 +61,7 @@ that spot, at the time on the timeline.
 
 | | |
 |---|---|
-| **Furnace**: the live 3D hot zone. Glow is black-body colour from the computed temperatures; Si/Si₂C/SiC₂ particles follow the computed vapour fluxes; the HUD gauges read the growth front live. ![Furnace](docs/img/studio/furnace.jpg) | **Boule**: the grown boule from the integrated growth rate, cut along the off-cut plane. The cut shows growth striations every 2 h and the darker facet core (N-rich, as in real N-doped boules). The wafer map can be coloured by appearance, rate, σ, terrace width, 2D hazard or facet. ![Boule](docs/img/studio/boule.jpg) |
+| **Furnace**: the live 3D hot zone. Glow is black-body colour from the computed temperatures; Si/Si₂C/SiC₂ particles follow the computed vapour fluxes; the source darkens as it graphitizes and pales where it recrystallizes; polycrystal crusts grow in olive on the holder and walls; the HUD gauges read the growth front, the source and the deposits live. ![Furnace](docs/img/studio/furnace.jpg) | **Boule**: the grown boule from the integrated growth rate, cut along the off-cut plane. The cut shows growth striations every 2 h and the darker facet core (N-rich, as in real N-doped boules). The wafer map can be coloured by appearance, rate, σ, terrace width, 2D hazard or facet. ![Boule](docs/img/studio/boule.jpg) |
 | **Facet & off-cut map**: the (000-1) facet sits off-centre on the up-step side; colour = local tilt to (0001). ![Facet](docs/img/studio/boule_facet.jpg) | **Morphology, facet**: on the facet, steps come from screw-dislocation spirals, two 0.5 nm arms spaced by λ_sp = 19 r*. ![Spiral](docs/img/studio/morph_facet.jpg) |
 | **Morphology, flank**: BCF step train with 4H step pairing and bunching, at the local terrace width and σ. ![Steps](docs/img/studio/morph_vicinal.jpg) | **Atoms, step flow**: KMC on a true 4H lattice (Si and C sublattices, ABCB stacking, C- or Si-face) at the probe T and vapour C/Si. ![KMC](docs/img/studio/atoms_kmc.jpg) |
 | **Atoms, 2D island**: registry-resolved island nucleation. Mint islands continue 4H; red ones sit in the faulted hollow (a stacking fault, the seed of 6H/3C). Δμ starts at the probe value, with a what-if slider. ![Island](docs/img/studio/atoms_island.jpg) | **Atoms, polytypes**: 2H/3C/4H/6H/15R built from their stacking sequences with real a, c and the 1.89 Å Si–C bond; h/k sites labelled. ![Polytypes](docs/img/studio/atoms_poly.jpg) |
@@ -210,14 +215,15 @@ Output steps refine to tPump/12 through pump-down and the first growth hour. Gen
 
 | start-up | peak σ in pump-down | peak σ in the 1st growth hour | peak facet margin (4H / 6H / 3C) | boule centre / edge |
 |---|---|---|---|---|
-| 0.5 h log ramp (default) | 0.047 | 0.056 | 0.42 / 0.38 / 0.36, at the start of growth | 13.8 / 4.1 mm |
-| 3 h log ramp | 0.049 | 0.052 | 0.44 / 0.40 / 0.38, later in growth | 13.9 / 4.2 mm |
-| 0.5 h linear ramp | 0.007 | **0.060** | 0.43 / 0.39 / 0.37, at the start of growth | 13.8 / 4.1 mm |
-| 2 h hold + 3 h log ramp | 0.049 | 0.052 | 0.44 / 0.40 / 0.38 | 13.9 / 4.2 mm |
+| 0.5 h log ramp (default) | 0.025 | 0.035 | 0.37 / 0.33 / 0.32, 2.3 h into growth | 7.8 / 3.6 mm |
+| 3 h log ramp | 0.027 | 0.031 | 0.38 / 0.35 / 0.33, 1.8 h into growth | 7.7 / 3.8 mm |
+| 0.5 h linear ramp | 0.006 | 0.035 | 0.37 / 0.33 / 0.31, 2.3 h into growth | 7.7 / 3.6 mm |
+| 2 h hold + 3 h log ramp | 0.027 | 0.031 | 0.38 / 0.35 / 0.33, 1.8 h into growth | 7.7 / 3.8 mm |
 
-In this furnace the ramp shape changes the peak σ by under 10 %, and no variant reaches the 2D-nucleation onset. The
-linear ramp gives the sharpest σ spike at the start of growth. In this furnace, nucleation risk is set by the facet during
-steady growth, not by the ramp. Your furnace may differ; `run_case` gives the same table for any `furnace.json`.
+In this furnace the ramp shape changes the peak σ by under 15 %, and no variant reaches the 2D-nucleation onset. The
+margin peaks in the first hours of growth, while the fresh source is at its most active, then falls as the source
+graphitizes. Nucleation risk is set by the facet during early growth, not by the ramp. Your furnace may differ;
+`run_case` gives the same table for any `furnace.json`.
 
 ### 7. Morphology and atoms windows
 
@@ -239,6 +245,110 @@ steady growth, not by the ramp. Your furnace may differ; `run_case` gives the sa
   The tilted in-bilayer bonds join different letters and the 1.89 Å bond along c joins the same letter. h/k sites follow
   the Jagodzinski rule (4H 50 %, 6H 33 %, 15R 40 % hexagonal).
 
+### 8. The source: graphitization, recrystallization, porous plate
+
+![Source bed and polycrystal](docs/img/source_poly.svg)
+
+**Idea.** The powder is not a fixed surface. It is a porous bed that exchanges vapour with its own pores
+(Chen et al., *Mater. Adv.* 7 (2026) 1311). Where it is hottest (the wall and the bottom corner, next to the coil), SiC
+sublimes incongruently: Si leaves first and a carbon skeleton stays behind, so the source **graphitizes** and darkens. The
+vapour moves up and inward to cooler grains, where part of it condenses again: the top of the bed **recrystallizes** into a
+denser, paler crust. A graphitized bed conducts heat worse and feeds Si-poor vapour; a dense crust slows the vapour. Both
+feed back on the temperatures and the growth rate.
+
+**Equations** (`sic_pvt/reactor/source_bed.py`, `studio/src/engine/bed.js`). Each source cell holds N_SiC, N_C (residue) and
+N_Si (liquid) in moles. With grain radius r_g = 0.5 mm, area factor α_A = 0.8 and sticking α_s = 0.012 (Chen's ESI):
+
+```math
+a=\alpha_A\frac{3\,\phi}{r_g}\,\chi(\varepsilon),\qquad
+R_i=a\,V\,\alpha_s\,\frac{p_{i,\mathrm{eq}}(T)\,a_C^{\,c_i-s_i}-p_i}{\sqrt{2\pi M_iRT}},\qquad
+\chi=\mathrm{clip}\!\left(\frac{\varepsilon-\varepsilon_c}{\varepsilon_0-\varepsilon_c},0,1\right)
+```
+
+* φ = φ_SiC for sublimation and φ_SiC + φ_res for deposition; ε₀ = 0.65; necks close the pores at ε_c = 0.35, the densest
+  layer Chen measured (37–42 %).
+* Grains with free carbon are buffered, a_C = 1. Carbon-free grains are stoichiometric, like the seed: a_C solves
+  Σ(s_i − c_i)R_i = 0. A fresh or recrystallized grain therefore stays SiC.
+* Per atom: Si_tot −= Σ s_i R_i dt, C_tot −= Σ c_i R_i dt, then N_SiC = min(Si_tot, C_tot). Si and C are conserved exactly.
+* The residue keeps the grain shape at ρ_res ≈ 550 kg m⁻³, so a graphitized zone stays porous.
+* Vapour diffuses through the bed with D ε^1.5 (Bruggeman). The bed conducts with
+  k = φ_SiC k_SiC + φ_res k_res + ε(k_Ar + 8/3 ε_r σT³ d_g); the heat solver sees it every step.
+
+The **porous graphite plate** (`process.porous_plate = {gap_mm: 10, thickness_mm: 3, porosity: 0.4}`) is the same bed with a
+graphite skeleton and no SiC at the start. Si that condenses in its pores converts carbon to SiC, so it turns green and clogs.
+
+**Generic 150 mm furnace, 40 h at 5 Torr:**
+
+| | without plate | with Chen's plate | Chen et al. (experiment + model) |
+|---|---|---|---|
+| boule centre / edge | 7.8 / 3.6 mm | 9.1 / 4.9 mm | |
+| crystal mass | 232 g | 300 g (**+30 %**) | growth rate **+33 %** |
+| source used | 27.9 % | 35.7 % (**+28 %**) | utilization **+29 %** |
+| source graphitized (volume) | 60 % | 64 % | periphery ≈ 90 vol % graphite after 168 h |
+| densest layer | ε = 0.35, top | ε = 0.35 | 37–42 % at the top centre |
+| plate after the run | | 10 % SiC, ε 0.40 → 0.35 | plate partly converted |
+
+Where it happens matches Chen's CT/XPS maps: graphite at the hot wall and bottom corner, a recrystallized crust on top. In
+our generic furnace the bottom centre is cooler than in theirs, so it recrystallizes too.
+
+### 9. Polycrystal on the holder, walls and plate
+
+**Idea.** Graphite near the seed and on the crucible wall first **siliconizes**: Si from the vapour reacts with the wall
+carbon to a SiC conversion layer. That layer slows further uptake (Si must diffuse through it), and once it is thick enough
+the surface is SiC. Wherever the vapour is supersaturated with respect to SiC, polycrystal then grows on it, with the same
+Si:C surface chemistry as the seed. It can fill the gap between seed and holder and steal vapour from the boule rim.
+
+**Equations** (`sic_pvt/reactor/poly_deposit.py`):
+
+```math
+\delta=\frac{n_{\mathrm{Si}}M_{\mathrm{SiC}}}{\rho_{\mathrm{SiC}}},\qquad
+\alpha_w^{\mathrm{eff}}=\frac{\alpha_w}{1+\delta/\delta_0},\qquad
+\text{nucleate if }\;H\,A=\int J(S,T)\,\mathrm dt\;A\ge1\;\;\text{or}\;\;(\delta\ge\delta_0\ \text{and}\ \sigma_{\mathrm{wall}}>0)
+```
+
+```math
+\dot h=\frac{M_{\mathrm{SiC}}}{\rho_{\mathrm{SiC}}}\min(J_{\mathrm{Si}},J_{\mathrm C}),\qquad
+\text{gas cell}\to\text{solid }\mathtt{sic\_poly}\ \text{when}\ \sum_{\text{faces}}h\,A\ge V_{\mathrm{cell}}
+```
+
+* n_Si is the Si taken up per face; δ₀ = 30 µm (`process.wall_passivation_um`, assumed).
+* J(S, T) is the Yang-type rate of §5 with S = 1 + σ_wall.
+* A film that etches away returns the face to bare (siliconized) graphite. Etching never takes SiC that is not there.
+* A filled cell joins the heat solver (k = 0.7 k_SiC) and the transport mesh at once; its faces keep growing, so the crust
+  advances cell by cell.
+
+In the generic furnace the holder siliconizes during pump-down, polycrystal starts at 5.5 h, and after 40 h it holds
+334 g (2.9 mm ring at the seed edge, 1.9 mm on the walls). That is more than the boule (232 g): the crucible wall above the
+source is cooler than the source in this furnace. The Si budget closes: source 659 g SiC-equivalent = crystal 208 + walls 96
++ leak 13 + polycrystal 342. How much polycrystal a real furnace grows depends on its wall temperatures; δ₀ and the wall
+sticking are the parameters to fit to a weighed crust.
+
+### 10. Calibrating material parameters: GP surrogate and MCMC
+
+**Idea** (Taucher et al., *CrystEngComm* 26 (2024) 6322). Material properties of the hot zone are poorly known and drift
+from run to run. Replace the slow furnace model by a Gaussian-process surrogate of the pyrometer temperatures, use it for a
+sensitivity sweep, and then sample the material parameters that best explain logged runs.
+
+```math
+k(\mathbf x,\mathbf x')=\sigma_f^2\exp\!\Big(-\tfrac12\sum_d\frac{(x_d-x'_d)^2}{\ell_d^2}\Big),\qquad
+p(\theta\mid D)\propto\prod_{j}\prod_i\mathcal N\!\big(d_{ij}\mid \mathrm{GP}_j(q_i,\theta),\sigma^2\big)\prod_k\mathcal N\!\big(\theta_k\mid\bar\theta_k,(\Delta_k/6)^2\big)
+```
+
+Inputs are normalised to [0, 1]; hyperparameters maximise the marginal likelihood; σ = 5 °C; Metropolis sampling
+(`sic_pvt/reactor/surrogate.py`). On Taucher's 150 COMSOL samples (ESI, not redistributed here) and their 21-point run:
+
+| | ours | Taucher et al. |
+|---|---|---|
+| length scales P / z / C_λ,ins | 1.75 / 3.52 / 3.14 | 1.72 / 3.48 / 3.15 |
+| slope P / z / C_λ,ins / C_γ,c | 9.19 / 2.32 / −45.8 / −14.4 °C per step | 9.19 / 2.32 / −45.8 / −14.3 |
+| ε_c | 0.953 ± 0.051 | 0.949 ± 0.052 |
+| γ_ins (S m⁻¹) | 770 ± 182 | 776 ± 170 |
+| C_γ,c / C_λ,ins / C_λ,c | 0.723 / 1.273 / 1.48 | 0.725 / 1.274 / 1.43 |
+| mean absolute error on the calibration run | 9.6 °C | 9.75 °C |
+
+`sample_model` builds the same surrogate for this code's own furnace model over any spec parameters (for example
+`thermal.felt_k_scale`, `thermal.cavity_emissivity`, `coil.efficiency`), so the same MCMC fits them to your logs.
+
 ---
 
 ## Validation and open-data checks
@@ -247,14 +357,17 @@ steady growth, not by the ramp. Your furnace may differ; `run_case` gives the sa
 |---|---|---|
 | View factors, coaxial disks vs analytic | 0.2725 vs 0.2711, 0.6728 vs 0.6721, no lost rays | `tests/test_radiation.py` |
 | Radiation convergence, 24 → 768 rays | seed T ± 0.2 K, power ± 2 W | `scripts/leoben_benchmark.py --rays` |
-| Python ↔ browser engines | steady state and a 9 h transient (boule, facet history, margins, edge S) agree to ~1e-9 | `tests/test_reactor_studio.py` |
-| Atom budgets | Si and C balance close (source = crystal + walls + leak) | `tests/test_reactor.py` |
+| Python ↔ browser engines | steady state and a 9 h transient (boule, facet history, margins, edge S, source bed, polycrystal) agree to ~1e-9 | `tests/test_reactor_studio.py` |
+| Atom budgets | Si and C balance close (source bed = crystal + polycrystal + walls + leak) | `tests/test_reactor.py`, `tests/test_source_bed.py` |
+| Porous plate (Chen et al. 2026) | +30 % crystal, +28 % source use vs +33 % growth, +29 % utilization reported | §8 |
+| Source evolution (Chen et al. 2026) | graphite at the hot wall/bottom corner, recrystallized top crust at ε = 0.35 vs 37–42 % | §8 |
+| GP + MCMC calibration (Taucher et al. 2024) | Tables 2 and 3 reproduced (slopes within 1 %, posteriors within 0.5σ) | `tests/test_surrogate.py` |
 | Seed a_Si vs ΔT (Ramadan et al. 2026, Fig. 7a) | 0.31 → 0.51 vs 0.27 → 0.46 for ΔT 20 → 100 K, same slope | `tests/test_leoben_benchmark.py` |
 | Equilibrium p_Si over SiC at 2500 K (Lilov, via arXiv:1103.3552) | ours 126 Pa vs 187 Pa (1.4 Torr); both rise ×2.6 per 100 K | `scripts/leoben_benchmark.py` |
-| Growth rate | generic furnace 0.34 mm/h at 3 Torr. Open reports: 0.34–0.38 mm/h at 20 mbar (Arzig et al., 75 mm); 0.1–0.3 mm/h at 5–20 mbar; 0.2–2.5 mm/h at 2–50 Torr (US 6,780,243) | studio run |
+| Growth rate | generic furnace 0.2 mm/h at 5 Torr (porous source bed). Open reports: 0.34–0.38 mm/h at 20 mbar (Arzig et al., 75 mm); 0.1–0.3 mm/h at 5–20 mbar; 0.2–2.5 mm/h at 2–50 Torr (US 6,780,243) | studio run |
 | Facet position | off-centre on the up-step side for 4° seeds; centred for on-axis C-face (Kwansei, PMC8621953) | `tests/test_nucleation_map.py` |
 | Facet step height | spiral arms 0.5 nm; AFM shows 0.5 nm half-unit-cell trains on C-facets (Kwansei) | Morphology window |
-| Front slope at the facet rim | model max 12°; CT shows ~10° at the rim rising to ~20° (Arzig et al., arXiv:1912.06506) | Boule window |
+| Front slope at the facet rim | model max 10° (generic furnace); CT shows ~10° at the rim rising to ~20° (Arzig et al., arXiv:1912.06506) | Boule window |
 | Where inclusions start | model margin peaks at start-up and on the facet. Reports: foreign polytypes nucleate early and on facets (US 8,410,488); inclusions at the facet-to-flank transition where steps pile up (Wellmann group, MSF 1062) | Boule/HUD |
 | Facet N enrichment | 20–50 % more N, darker core (patent literature, Dudley group) | Boule appearance |
 | TSD density | 1 × 10³ cm⁻² used for the facet spiral supply (Arzig et al. Table 1) | `process.tsd_density_cm2` |
@@ -270,23 +383,28 @@ Each parameter in `data/parameter_registry.yaml` carries a source and a status.
   - Adatom diffusion length 20 nm: sets σ₁ and with it the facet size.
   - Condensation coefficient 0.1 and wall sticking 0.02.
   - Emissivities.
+  - Source bed: pore closure at ε = 0.35 (set from Chen's densest layer), residue density and conductivity.
+  - Wall siliconization: passivation depth δ₀ = 30 µm. It sets how fast the holder turns into SiC and grows polycrystal.
   - Diffusivity model: Chapman–Enskog vs Kaldis differ by 1.7–2.4×. At 2 Torr, together with Stefan flow, this makes
     the absolute growth rate uncertain by about 2–3×.
 * **What would pin them.** These are cheap observations on boules you already have:
   - one measured boule thickness (centre and edge) for a logged run;
   - the facet diameter and its offset from the centre;
   - the step height and spacing on the facet by AFM;
-  - where any inclusions sit.
+  - where any inclusions sit;
+  - the weight of the polycrystal crust and of the spent source, and a cut through the spent source (graphitized rim,
+    recrystallized crust).
 
 ## Repository map
 
 ```text
 src/sic_pvt/reactor/          furnace model: dxf, regions, induction, thermal, radiation (S2S), transport, nucleation_map,
-                              pipeline (run_case), benchmarks, server, CLI
+                              source_bed (graphitization, plate), poly_deposit, surrogate (GP + MCMC), pipeline (run_case),
+                              benchmarks, server, CLI
 src/sic_pvt/surface_kinetics  BCF + CNT per polytype (TSK step free energy)
 src/sic_pvt/kmc/              numba SOS vicinal KMC (reference backend)
 src/sic_pvt/…                 wafer model, CFD coupling, thermodynamics, edge nucleation, recipe tools
-studio/src/engine/            browser engine (line-for-line ports, parity-tested)
+studio/src/engine/            browser engine (line-for-line ports incl. bed.js, parity-tested)
 studio/src/micro/             steps.js, kmc.js (4H lattice), island.js (registries), polytype.js
 studio/src/                   app.js, play.js, views.js (Boule/Morphology/Atoms), scene3d.js, index.html
 studio/dist/                  SiC_Growth_Studio.html (single file, public example furnaces only)
@@ -302,6 +420,8 @@ The ReaxFF and DFT calibration workflow, and the KMC validation gates, are in [d
 
 * Ramadan, Taucher, Hammer, Romaner, *J. Cryst. Growth* 693 (2026) 128724, [doi:10.1016/j.jcrysgro.2026.128724](https://doi.org/10.1016/j.jcrysgro.2026.128724). Cross-checks above.
 * Vallejos-Burgos, Yost, Abrahamson, *J. Cryst. Growth* 694 (2026) 128763. Source thermodynamics.
+* Chen, Ye, Liu, Kang, Jiang, Yin, Kang, *Mater. Adv.* 7 (2026) 1311, [doi:10.1039/D5MA01254F](https://doi.org/10.1039/D5MA01254F). Source evolution, porous graphite plate.
+* Taucher, Ramadan, Hammer, Obermüller, Auer, Romaner, *CrystEngComm* 26 (2024) 6322, [doi:10.1039/D4CE00866A](https://doi.org/10.1039/D4CE00866A). GP surrogate, sensitivity, MCMC calibration.
 * Yang et al., *J. Cryst. Growth* 585 (2022) 126591. Seed-edge nucleation.
 * Arzig, Salamon, Hsiao, Uhlmann, Wellmann, [arXiv:1912.06506](https://arxiv.org/abs/1912.06506). Interface shape, facet, dislocation densities.
 * Undulated step structure on the (000-1) facet of PVT 4H-SiC, *Materials* 14 (2021) 6816, [PMC8621953](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8621953/).

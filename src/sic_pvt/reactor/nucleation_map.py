@@ -87,7 +87,11 @@ def front_slope(r_mm, h_mm) -> np.ndarray:
     h = np.asarray(h_mm, float)
     if len(r) < 2:
         return np.zeros_like(r)
-    return np.gradient(h, r)
+    ru, inv = np.unique(r, return_inverse=True)        # faces can share a radius (stepped front): average them
+    if len(ru) < 2:
+        return np.zeros_like(r)
+    hu = np.bincount(inv, weights=h) / np.bincount(inv)
+    return np.gradient(hu, ru)[inv]
 
 
 def spiral_spacing_m(sigma_v, T, kin: SurfaceKineticsParameters):

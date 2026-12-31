@@ -21,6 +21,7 @@ from ..surface_kinetics import SurfaceKineticsParameters, local_kinetics, surfac
 from .spec import load_spec, resolve
 from .thermal import Furnace, output_times, recipe_at, recipe_duration, recipe_growth_start
 from .nucleation_map import NucleationMap
+from .poly_deposit import PolyDeposit
 from .transport import SPECIES, solve_transport
 
 RESULT_SCHEMA = "sic_pvt.reactor_result.v1"
@@ -109,6 +110,8 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
     nmap = NucleationMap(kin, offcut, POLYTYPES, n_phi=int(proc.get("n_phi", 36)),
                          tsd_density_cm2=float(proc.get("tsd_density_cm2", 1e3)), edge_window_mm=float(proc.get("edge_window_mm", 10.0)))
     startup = {"sigma_peak_pump": 0.0, "sigma_peak_first_hour": 0.0, "S_edge_peak_startup": 1.0}
+    poly = PolyDeposit(F, edge_window_mm=float(proc.get("edge_window_mm", 10.0)))
+    z_seed_mm = float(F.case.zf[np.nonzero((F.cg.role == "seed").any(axis=1))[0].min()] * 1e3) if (F.cg.role == "seed").any() else 0.0
     series, profiles, snapshots = [], [], []
     hazard = {a: None for a in POLYTYPES}
     r_front = None
@@ -139,7 +142,7 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
             h_mm = np.array([boule.th[f["i"]] * 1e3 for f in fr])
             gT, dsdT = front_gradients(F, fr, src)
             fst, edge_now, _L, _facet, _lk = nmap.step(F.t, dt_out, rc["stage"], r, h_mm, sig, Ts, boule.seed_radius_mm(),
-                                                       tr.front.get("walls"), (boule.seed_radius_mm(), fr[-1]["z_mm"]), gT, dsdT)
+                                                       tr.front.get("walls", []) + tr.front.get("poly", []), (boule.seed_radius_mm(), fr[-1]["z_mm"]), gT, dsdT)
             row.update(facet_diameter_mm=fst["facet_diameter_mm"], facet_offset_mm=float(np.hypot(*fst["facet_center_mm"])) if fst["facet_area_mm2"] > 0 else 0.0,
                        front_slope_max_deg=fst["max_front_slope_deg"], facet_lag_mm=fst["facet_lag_mm"], sigma_facet=fst["sigma_facet"],
                        grad_T_crystal_K_mm=fst["grad_T_K_mm"], margin_4H=fst["nucleation_margin"].get("4H", 0.0),
@@ -187,8 +190,18 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
                              "a_C": np.round(aC, 5).tolist(), "a_Si": np.round(aSi, 5).tolist(), "regime": reg,
                              "C_Si": np.round([f["C_Si_vapour"] for f in fr], 5).tolist(),
                              "p_face": {s: _round([f["p_face"][s] for f in fr], 3) for s in SPECIES}})
+        if tr is not None:
+            # source bed (graphitization / recrystallization) and polycrystal deposits evolve with the transport rates
+            F.bed.update(tr.front["bed"]["si_out"], tr.front["bed"]["c_out"], dt_out)
+            fe = (boule.seed_radius_mm(), tr.front["faces"][-1]["z_mm"] if tr.front["faces"] else z_seed_mm)
+            poly.step(tr, dt_out, F.t, fe)
+            row.update(F.bed.stats())
+            row.update(poly.stats())
+            row["Si_poly_mol_s"] = tr.balance["Si"].get("poly", 0.0)
+            row["Si_source_mol_s"] = tr.balance["Si"]["source"]
+            row["Si_crystal_mol_s"] = tr.balance["Si"]["crystal"]
         if F.t - last_field_t >= fields_every_h - 1e-9 or k == len(times) - 1:
-            snapshots.append(field_snapshot(F, tr, boule))
+            snapshots.append(field_snapshot(F, tr, boule, poly))
             last_field_t = F.t
         series.append(row)
         if progress:
@@ -219,6 +232,8 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
         "edge_S_max": nm["edge"]["S_max"], "edge_expected_nuclei": nm["edge"]["expected_edge_nuclei"],
         "edge_hours_above_onset": nm["edge"]["hours_above_onset"], "edge_onset_S": nm.get("edge_onset_S"),
         "startup": startup,
+        **({f"final_{k}": v for k, v in F.bed.stats().items()} if getattr(F, "bed", None) is not None else {}),
+        **{f"final_{k}": v for k, v in poly.stats().items()},
         "P_step_flow_only": float(math.exp(-total)),
         "max_generator_kW": max(r["generator_W"] for r in series) / 1e3,
         "front_a_C_range": [chem["aC_min"], chem["aC_max"]], "front_a_Si_max": chem["aSi_max"],
@@ -250,7 +265,7 @@ def geometry_payload(F: Furnace) -> dict:
             "region_material": {str(k): v for k, v in cg.region_material.items()}}
 
 
-def field_snapshot(F: Furnace, tr=None, boule=None) -> dict:
+def field_snapshot(F: Furnace, tr=None, boule=None, poly=None) -> dict:
     T = np.where(F.case.active | F.case.cold, F.T, np.nan)
     snap = {"t_h": F.t, "T_K": np.round(np.nan_to_num(T, nan=0.0), 1).tolist(), "Q_W_m3": None, "power_W": F.P}
     if boule is not None:
@@ -259,6 +274,10 @@ def field_snapshot(F: Furnace, tr=None, boule=None) -> dict:
     snap["Q_W_m3"] = np.round(q, 0).tolist()
     if tr is not None:
         snap["p_Pa"] = {s: np.round(np.nan_to_num(tr.p[s], nan=0.0), 3).tolist() for s in SPECIES}
+    if getattr(F, "bed", None) is not None:
+        snap["bed"] = F.bed.snapshot()
+    if poly is not None:
+        snap["poly"] = poly.snapshot()
     return snap
 
 

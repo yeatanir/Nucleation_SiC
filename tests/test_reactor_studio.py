@@ -70,3 +70,9 @@ def test_transient_nucleation_map_parity():
         assert abs(S["nucleation_margin_max"][a] - js["margin"][a]) < 1e-6
     assert abs(S["edge_S_max"] - js["S_edge"]) < 1e-6
     assert S["final_facet_diameter_mm"] > 0
+    for k, v in js["bed"].items():                  # source graphitization / recrystallization and polycrystal
+        if v is None or S[k] is None:
+            assert v == S[k], k
+        else:
+            assert abs(S[k] - v) <= 1e-6 * max(1.0, abs(v)), (k, S[k], v)
+    assert S["final_source_graphitized_frac"] > 0 and S["final_poly_faces_nucleated"] > 0
