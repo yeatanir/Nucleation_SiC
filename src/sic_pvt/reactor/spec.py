@@ -50,7 +50,8 @@ DEFAULT_SPEC = {
                  "convection_htc_atm": 2.0},
     "thermal": {},
     "process": {"offcut_deg": 4.0, "condensation_coefficient": 0.1, "surface_model": "stoichiometric",
-                "wall_condition": "reactive", "wall_sticking": 0.02, "wall_permeance_m_s": 1e-3},
+                "wall_condition": "reactive", "wall_sticking": 0.02, "wall_permeance_m_s": 1e-3,
+                "diffusivity": "chapman_enskog"},
     "recipe": {},
 }
 

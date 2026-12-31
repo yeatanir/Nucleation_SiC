@@ -128,6 +128,43 @@ growth toward the centre and push the rim toward carbon-rich conditions. This is
 Elsewhere it is bare graphite (a_C = 1, zero net Si exchange) that still corrodes and releases carbon species. This
 removes an unphysical Si release from hot bare graphite.
 
+## Cross-check against Ramadan et al. 2026 (Leoben / EBNER)
+
+Ramadan, Taucher, Hammer, Romaner, *J. Cryst. Growth* 693 (2026) 128724, doi:10.1016/j.jcrysgro.2026.128724.
+They use COMSOL S2S radiation and Hertz–Knudsen boundaries coupled to Si/C activities (Ariyawong). Only Si and SiC₂
+are carried, at 700 Pa Ar. No experimental growth data is compared in the paper. Run the checks with
+`python scripts/leoben_benchmark.py [furnace.json] [--rays] [--paper]`, and the tests in `tests/test_leoben_benchmark.py`.
+
+| check | paper | ours | comment |
+|---|---|---|---|
+| Seed a_Si vs ΔT, Ts 2500 K, 1-D diffusion (Fig. 7a) | 0.27 → 0.46 for ΔT 20 → 100 K | 0.31 → 0.51 | Same slope (≈ 0.0024 /K); our Si pressure is a little higher |
+| Same with Stefan flow, 700 Pa (Fig. 7b) | 0.27 → 0.57 | 0.32 → 0.69 | Higher vapour pressures give more Stefan flow |
+| a_Si along the seed (Fig. 8) | highest at the centre, falls toward the rim | a_C 0.86 centre → 0.95 rim, so a_Si falls toward the rim | qualitative agreement |
+| Operating point (Fig. 6b) | Ts 2500 K, source–seed ΔT 18 K, 12.27 kW | **our private 144 mm furnace at its growth setpoint: Ts ≈ 2500 K, ΔT 17 K, power within 3% of theirs** | close match; ours comes from an independent calibration on a furnace log |
+| Radiation convergence (Fig. 5) | hemicube vs ray shooting within ±2 K at high azimuthal resolution | 24 → 768 rays: seed T ±0.2 K, power ±2 W | each enclosure takes 5–7 s per steady solve |
+| Seed rim − centre T (Fig. 12) | 7 K (cases 1, 3), 18 K (case 2) | +14 K | Their case 2 etches at the rim; ours does not, because our rim cells are 1.5 mm wide |
+| D at 2500 K, 700 Pa (Eq. 15) | 0.0385 m²/s, same for all species | Chapman–Enskog 0.068 (SiC₂), 0.093 (Si) | `process.diffusivity: "kaldis"` reproduces theirs |
+| EPP law (Eq. 31) at 2500 K | 51 Pa | Si 126, SiC₂ 33, Si₂C 20 Pa | EPP lies between our Si and SiC₂ pressures |
+
+**Growth rate: why ours is much higher at 2 Torr.** At 2520 K the equilibrium vapour (Si 155,
+Si₂C 26, SiC₂ 37 Pa) is 82% of the gas. Transport is therefore Stefan-flow dominated, and the factor 1/(1 − x_v)
+is about 5.5. The paper's Eq. 38 requires P > 2p*, so it is not valid in this regime. Our axis rate of 0.96 mm/h
+against the paper-style 1-D estimate of 0.07 mm/h breaks down as:
+
+| factor | effect |
+|---|---|
+| Stefan flow | × 5.5 |
+| Chapman–Enskog vs Kaldis D | × 1.8 |
+| Si₂C as a carbon carrier | × 1.3 |
+| 2-D convergence (source wider than the seed, its rim ~15 K hotter) | × 2.5 near the seed |
+
+With the paper's assumptions (Kaldis D, inert walls, 700 Pa) our model gives 0.13 mm/h at the seed centre. The
+paper reports 0.04–0.06 mm/h for ΔT ≈ 20 K in its own furnace, whose source–seed distance is not given.
+
+**What this means:** the thermodynamics (activities) and the thermal field agree with the paper, so the absolute
+growth rate is where the uncertainty lies. At 2 Torr it is uncertain by about 2–3×, through D and the Stefan
+regime. A single measured boule thickness would pin it down.
+
 ## What the COMSOL demo sets up, and what we do
 
 | COMSOL "SiC Epitaxial Growth" (6.2) | here |

@@ -24,7 +24,7 @@ Si and Si₂C scale as 1/a_C, SiC₂ as a_C.
   temperature (Si uptake). Elsewhere it is bare graphite: a_C = 1 and zero net Si exchange, solved for the wall
   a_Si. Carbon is exchanged freely, so hot walls corrode and release Si₂C and SiC₂. They also **leak** vapour through the porous crucible
   at a permeance ``process.wall_permeance_m_s`` (J = k p/RT; outside vapour ≈ 0). TaC, quartz and other
-  solids are inert. ``process.wall_condition``: "reactive" (default) | "inert" | "equilibrium" (wall α = α).
+  solids are inert. ``process.diffusivity``: "chapman_enskog" (default) | "kaldis". ``process.wall_condition``: "reactive" (default) | "inert" | "equilibrium" (wall α = α).
 
 Outputs on the growth front: σ for SiC from the Si/SiC₂ pair, σ = √[(p_Si p_SiC₂)/(p_Si,eq p_SiC₂,eq)] − 1,
 which is independent of a_C along the SiC line. Also returned: the carbon-carrier σ (previous definition),
@@ -56,7 +56,11 @@ REACTIVE_WALLS = ("graphite", "porous_graphite", "graphite_felt", "rigid_felt")
 SI_TB_K, SI_DHVAP = 3538.0, 384e3
 
 
-def diffusivity(species: str, T, P):
+def diffusivity(species: str, T, P, model: str = "chapman_enskog"):
+    """Binary diffusivity of a vapour species in Ar (m²/s). model "kaldis": D = 5e-6 (T/273)^1.8 (1e5/P),
+    species-independent (Kaldis & Piechotka), as used by Ramadan et al. 2026 and Ma et al. 2002."""
+    if model == "kaldis":
+        return 5e-6 * (np.asarray(T, float) / 273.0) ** 1.8 * (1e5 / P)
     s, e = LJ[species]
     return chapman_enskog_diffusivity_m2_s(T, P, m1=MOLAR_MASS_KG_MOL[species], sigma1_A=s, eps1_K=e)
 
@@ -100,6 +104,7 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     a_wall = a if wall_mode == "equilibrium" else float(proc.get("wall_sticking", 0.02))
     k_leak = float(proc.get("wall_permeance_m_s", 1e-3)) if wall_mode != "inert" else 0.0
     stoich = proc.get("surface_model", "stoichiometric") != "carbon_limited"
+    dmodel = proc.get("diffusivity", "chapman_enskog")
     cav = (cg.role == "growth_cavity") & case.gas
     if not cav.any():
         return None
@@ -177,7 +182,7 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     def solve_species():
         pstar = surface_pstar()
         for q, s_ in enumerate(SPECIES):
-            g = diffusivity(s_, T, P) / np.maximum(1e-3, 1.0 - x_v) / (R_GAS * T)
+            g = diffusivity(s_, T, P, dmodel) / np.maximum(1e-3, 1.0 - x_v) / (R_GAS * T)
             G = (A_e / (case.dr[None, :-1] / (2 * g[:, :-1]) + case.dr[None, 1:] / (2 * g[:, 1:])))[m_e]
             G2 = (A_n / (case.dz[:-1, None] / (2 * g[:-1, :]) + case.dz[1:, None] / (2 * g[1:, :])))[m_n]
             diag = np.zeros(n)

@@ -698,3 +698,8 @@ reactor_cavity_radiation:
     units: dimensionless
     status: assumed
     source: typical values; the radial seed temperature profile is sensitive to them under S2S
+  diffusivity:
+    value: chapman_enskog
+    units: categorical
+    status: model-choice
+    source: Chapman-Enskog with Lennard-Jones parameters (Si Svehla 1962; Si2C, SiC2 assumed). Alternative "kaldis" = 5e-6 (T/273)^1.8 (1e5/P) m2/s (Kaldis & Piechotka 1994, used by Ramadan et al. 2026); ours is 1.7-2.4x higher at 2500 K. Dominant growth-rate uncertainty at low pressure together with the Stefan factor.
