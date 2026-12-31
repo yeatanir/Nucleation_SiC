@@ -47,7 +47,7 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
   const nr = i1 - i0 + 1, nz = j1 - j0 + 1, n = nr * nz, W = nr, sub = (j, i) => (j - j0) * nr + (i - i0);
   const p = {}; let it = 0;
   const solveSpecies = () => SPECIES.forEach((s, q) => {
-      const g = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (cav[k]) g[k] = PH.diffAr(s, T[k], P) / Math.max(1e-3, 1 - xv[k]) / (PH.RG * T[k]);
+      const g = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (cav[k]) g[k] = PH.diffAr(s, T[k], P, proc.diffusivity) / Math.max(1e-3, 1 - xv[k]) / (PH.RG * T[k]);
       const A = new Float64Array(n * (W + 1)), rhs = new Float64Array(n);
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NR + i, u = sub(j, i); if (!cav[k]) { A[u * (W + 1)] = 1; continue; }
         if (i < i1 && cav[k + 1]) { const G = 2 * Math.PI * c.rf[i + 1] * c.dz[j] / (c.dr[i] / (2 * g[k]) + c.dr[i + 1] / (2 * g[k + 1])); A[u * (W + 1)] += G; A[(u + 1) * (W + 1)] += G; A[(u + 1) * (W + 1) + 1] -= G; }
