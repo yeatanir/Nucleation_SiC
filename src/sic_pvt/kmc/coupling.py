@@ -47,6 +47,10 @@ def evaluate_cfd_cell(
         "diffusion_hops",
         "step_capture_probability",
         "stable_cluster_density_m2",
+        "supersaturation",
+        "faulted_unit_fraction",
+        "growth_rate_BL_s",
+        "critical_nucleus_size",
     )
     summary: dict[str, float | int | dict[str, float]] = {
         "ensemble": ensemble,

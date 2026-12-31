@@ -12,6 +12,8 @@ from .gas_transport import RegimeAwarePressureTransport, carbon_limited_sic_flux
 from .recipe import Recipe, exponential_recipe, linear_drop_recipe, log_linear_drop_recipe
 from .source_thermodynamics import GraphiteBufferedSiCSource
 from .wafer import RadialTemperatureField, SpatialFluxModifier, TerraceField, WaferMesh
+from .surface_kinetics import SurfaceKineticsParameters, transport_limited_supersaturation
+from .sigma_hazard import attach_sigma_results, integrate_sigma_hazard
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,13 @@ class WaferModelConfig:
     reference_pressure_torr: float = 2.0
     surface_diffusivity_activation_eV: float = 0.0
     surface_diffusivity_reference_temperature_k: float | None = None
+    # supersaturation-driven hazard (preferred); None keeps the legacy flux-power-law hazard only
+    kinetics: SurfaceKineticsParameters | None = None
+    # reactor geometry used by the reduced transport closure (no CFD): source-surface-to-seed distance
+    gap_length_m: float = 0.10
+    # how radial CFD/temperature profiles map onto this seed: "absolute" (same mm) or "normalized" (r/R)
+    profile_radius_mapping: str = "absolute"
+    profile_reference_radius_m: float | None = None
 
 
 def append_hold(recipe: Recipe, hold_min: float, name: str) -> Recipe:
@@ -278,6 +287,33 @@ def evaluate_wafer_recipe(config: WaferModelConfig, recipe: Recipe, *, n_time: i
     }
     for alpha in polytypes:
         summary[f"expected_{alpha}_nuclei"] = float(np.sum(df[f"N_{alpha}_expected"]))
+
+    if config.kinetics is not None:
+        pressure_pa = np.asarray(pressure_torr, dtype=float) * 133.322368
+        sigma_t = np.empty((len(t_min), len(area_m2)))
+        for k in range(len(t_min)):
+            s_k = transport_limited_supersaturation(
+                config.source, config.source_temperature_k, temperature_k, pressure_pa[k], config.gap_length_m,
+                condensation_coefficient=config.kinetics.condensation_coefficient,
+            )
+            ce = ce_initial * ce_time[k]
+            s_k = s_k * flux_modifier * (1.0 + config.surface_chemistry.surface_flux_gain_per_ce * ce)
+            sigma_t[k] = np.where(resolved[k], s_k, 0.0)   # unresolved (convective) window contributes nothing
+
+        def _mult(alpha, k):
+            return edge_multiplier * _chemistry_rate_factor(alpha, temperature_k, ce_initial * ce_time[k], n2_time[k],
+                                                            terrace_multiplier_bl, config.surface_chemistry)
+
+        hazards, last, smax_peak = integrate_sigma_hazard(
+            sigma_t, t_min * 60.0, temperature_k, terrace_width_m, config.kinetics,
+            polytypes=tuple(polytypes), rate_multiplier=_mult,
+        )
+        attach_sigma_results(df, summary, hazards=hazards, last=last, smax_peak=smax_peak, sigma_v_final=sigma_t[-1],
+                             area_m2=area_m2, params=config.kinetics, sigma_source="transport_limited_closure")
+        summary["gap_length_mm"] = config.gap_length_m * 1e3
+    else:
+        summary["hazard_model"] = "legacy_flux_power_law"
+    summary["seed_diameter_mm"] = mesh.diameter_m * 1e3
     return df, summary
 
 

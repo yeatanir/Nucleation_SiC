@@ -1,0 +1,21 @@
+# Recipe (pressure-ramp) evaluation without CFD: σ from the transport-limited closure.
+extends: wafer_165mm_reduced.yaml
+geometry:
+  seed_diameter_mm: 165.0
+  gap_length_mm: 105.0
+kinetics:
+  lattice_a_nm: 0.3073
+  attempt_frequency_hz: 1.0e13
+  hop_barrier_eV: 0.96              # C-face Si adatom, DFT prior
+  diffusion_length_nm: 20.0         # x_s at reference temperature (assumed)
+  diffusion_length_activation_eV: 0.0
+  reference_temperature_C: 2046.0
+  kinetic_length_ascending_nm: 0.0  # 0 = perfect sink
+  kinetic_length_descending_nm: 0.0 # 'inf' = complete Ehrlich–Schwoebel barrier
+  adatom_equilibrium_coverage: 1.0e-3
+  edge_energy_eV: 0.60              # bare edge energy per site; KMC: ≤0.3 eV makes the (0001) surface rough at 2300 K (sweep 0.5–0.9)
+  condensation_coefficient: 1.0     # Hertz–Knudsen α used to invert CFD carbon flux into σ
+  polytype_excess_J_m2:
+    4H: 0.0
+    6H: 0.0092                      # Shiramomo 2012, C-face 4H−6H surface-energy difference (sign flipped: 6H costs)
+    3C: 0.0147                      # ~ intrinsic stacking-fault energy of 4H (assumed proxy)

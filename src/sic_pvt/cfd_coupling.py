@@ -11,6 +11,8 @@ import pandas as pd
 
 from .bcf import perfect_sink_center_buildup
 from .wafer import WaferMesh
+from .sigma_hazard import attach_sigma_results, integrate_sigma_hazard
+from .surface_kinetics import supersaturation_from_net_carbon_flux
 from .wafer_model import (
     WaferModelConfig,
     _ce_initial_coverage,
@@ -82,11 +84,12 @@ class RadialFluxProfile:
             for species, values in self.species_flux_mol_m2_s.items()
         }
 
-    def species_on_mesh(self, mesh: WaferMesh) -> dict[str, np.ndarray]:
-        return self.interpolate_species(mesh.r_center_m * 1.0e3)
+    def species_on_mesh(self, mesh: WaferMesh, *, mapping: str = "absolute", reference_radius_m: float | None = None) -> dict[str, np.ndarray]:
+        return self.interpolate_species(map_profile_radius_mm(mesh, float(self.r_mm.max()), mapping, reference_radius_m))
 
-    def elemental_on_mesh(self, mesh: WaferMesh, *, include_clusters: bool = True) -> dict[str, np.ndarray]:
-        species_flux = self.species_on_mesh(mesh)
+    def elemental_on_mesh(self, mesh: WaferMesh, *, include_clusters: bool = True, mapping: str = "absolute",
+                          reference_radius_m: float | None = None) -> dict[str, np.ndarray]:
+        species_flux = self.species_on_mesh(mesh, mapping=mapping, reference_radius_m=reference_radius_m)
         if not include_clusters:
             species_flux = {k: v for k, v in species_flux.items() if k in {"Si", "Si2C", "SiC2"}}
         si = np.zeros_like(mesh.area_m2, dtype=float)
@@ -122,13 +125,32 @@ class RadialTemperatureProfiles:
     def names(self) -> tuple[str, ...]:
         return tuple(self.profiles)
 
-    def delta_on_mesh(self, profile: str, mesh: WaferMesh) -> np.ndarray:
+    def delta_on_mesh(self, profile: str, mesh: WaferMesh, *, mapping: str = "absolute", reference_radius_m: float | None = None) -> np.ndarray:
         r_mm, delta_k = self.profiles[profile]
-        radius = np.clip(mesh.r_center_m * 1.0e3, float(r_mm.min()), float(r_mm.max()))
+        radius = np.clip(map_profile_radius_mm(mesh, float(r_mm.max()), mapping, reference_radius_m), float(r_mm.min()), float(r_mm.max()))
         return np.interp(radius, r_mm, delta_k)
 
-    def temperature_on_mesh(self, profile: str, mesh: WaferMesh, center_temperature_k: float) -> np.ndarray:
-        return float(center_temperature_k) + self.delta_on_mesh(profile, mesh)
+    def temperature_on_mesh(self, profile: str, mesh: WaferMesh, center_temperature_k: float, *, mapping: str = "absolute",
+                            reference_radius_m: float | None = None) -> np.ndarray:
+        return float(center_temperature_k) + self.delta_on_mesh(profile, mesh, mapping=mapping, reference_radius_m=reference_radius_m)
+
+
+def map_profile_radius_mm(mesh: WaferMesh, profile_max_radius_mm: float, mapping: str = "absolute",
+                          reference_radius_m: float | None = None) -> np.ndarray:
+    """Radius (mm) at which to read a radial profile for each mesh cell.
+
+    "absolute": profile radius = cell radius (profile and seed share the same reactor geometry).
+    "normalized": profile radius = (r / R_seed) · R_profile, where R_profile is ``reference_radius_m``
+    (the seed radius the profile was computed for) or, if absent, the profile's largest radius. Use this
+    only to transfer a *shape* to a different seed size; it is not a substitute for re-running the CFD.
+    """
+    r_mm = mesh.r_center_m * 1.0e3
+    if mapping == "absolute":
+        return r_mm
+    if mapping == "normalized":
+        ref_mm = (reference_radius_m * 1.0e3) if reference_radius_m else profile_max_radius_mm
+        return r_mm / (mesh.radius_m * 1.0e3) * ref_mm
+    raise ValueError(f"unknown profile radius mapping {mapping!r}")
 
 
 def evaluate_steady_cfd_wafer(
@@ -144,13 +166,17 @@ def evaluate_steady_cfd_wafer(
     """Evaluate reduced BCF/nucleation metrics from steady radial CFD fields."""
 
     mesh = config.mesh
+    mapping = dict(mapping=config.profile_radius_mapping, reference_radius_m=config.profile_reference_radius_m)
     temperature_k = temperature_profiles.temperature_on_mesh(
         profile_name,
         mesh,
         config.temperature_field.center_temperature_k,
+        **mapping,
     )
-    species_flux = flux_profile.species_on_mesh(mesh)
-    elemental = flux_profile.elemental_on_mesh(mesh, include_clusters=include_clusters)
+    species_flux = flux_profile.species_on_mesh(mesh, **mapping)
+    elemental = flux_profile.elemental_on_mesh(mesh, include_clusters=include_clusters, **mapping)
+    r_read = map_profile_radius_mm(mesh, float(flux_profile.r_mm.max()), **mapping)
+    profile_extrapolated_fraction = float(np.sum(mesh.area_m2[r_read > float(flux_profile.r_mm.max()) + 1e-9]) / mesh.total_area_m2)
     sic_flux = np.minimum(elemental["J_Si_elem"], elemental["J_C_elem"])
     growth_rate_um_h = sic_flux * SIC_MOLAR_VOLUME_M3_MOL * 3600.0 * 1.0e6
 
@@ -303,6 +329,29 @@ def evaluate_steady_cfd_wafer(
     }
     for alpha in polytypes:
         summary[f"expected_{alpha}_nuclei"] = float(np.sum(df[f"N_{alpha}_expected"]))
+    summary["seed_diameter_mm"] = mesh.diameter_m * 1e3
+    summary["profile_radius_mapping"] = config.profile_radius_mapping
+    summary["profile_extrapolated_area_fraction"] = profile_extrapolated_fraction
+    if config.kinetics is not None:
+        sigma_v = supersaturation_from_net_carbon_flux(elemental["J_C_elem"], temperature_k, config.source,
+                                                       config.kinetics.condensation_coefficient)
+        polytypes = tuple(config.hazard.base_rate_m2_s)
+        sigma_t = np.empty((len(t_min), len(area_m2)))
+        for k in range(len(t_min)):
+            ce = ce_initial * ce_time[k]
+            sigma_t[k] = sigma_v * (1.0 + config.surface_chemistry.surface_flux_gain_per_ce * ce)
+
+        def _mult(alpha, k):
+            return edge_multiplier * _chemistry_rate_factor(alpha, temperature_k, ce_initial * ce_time[k], n2_time[k],
+                                                            terrace_multiplier_bl, config.surface_chemistry)
+
+        hazards, last, smax_peak = integrate_sigma_hazard(sigma_t, t_min * 60.0, temperature_k, terrace_width_m,
+                                                          config.kinetics, polytypes=polytypes, rate_multiplier=_mult)
+        attach_sigma_results(df, summary, hazards=hazards, last=last, smax_peak=smax_peak, sigma_v_final=sigma_t[-1],
+                             area_m2=area_m2, params=config.kinetics, sigma_source="hertz_knudsen_inversion_of_cfd_carbon_flux")
+        summary["condensation_coefficient"] = config.kinetics.condensation_coefficient
+    else:
+        summary["hazard_model"] = "legacy_flux_power_law"
     return df, summary
 
 

@@ -555,3 +555,69 @@ unknown_experimental_inputs:
   measured_growth_rate_current_recipe:
     value: null
     status: placeholder
+
+surface_kinetics_sigma_model:
+  # Parameters of src/sic_pvt/surface_kinetics.py and kmc/sos_vicinal.py (added 2026-12-30).
+  # 'assumed' = engineering prior to be replaced by calibration; ranges are the sweep used in docs.
+  edge_energy_bare:
+    value: 0.60
+    units: eV
+    status: assumed
+    source: KMC consistency bound (this work) — at 2319 K the solid-on-solid model is thermally rough for E_bond <= 0.3 eV, contradicting observed step flow on (0001); bare edge energy per site = lateral bond energy for a close-packed step
+    range: [0.5, 0.9]
+    applicability: dominates absolute 2D nucleation counts (enters the barrier squared); calibrate against AFM island densities or KMC with DFT/MLIP bond energies
+  edge_free_energy_model:
+    value: tsk
+    units: categorical
+    status: model-choice
+    source: terrace-step-kink step free energy beta(T)a = E_edge - kT ln coth(E_kink/2kT), E_kink = E_edge/2; validated against the SOS KMC island counts in docs/physics_corrections_2026_12.md
+    applicability: bare value underestimates nucleation by 10^2-10^3 at N* ~ 5-20
+  diffusion_length_ref:
+    value: 20.0
+    units: nm
+    status: assumed
+    source: order-of-magnitude prior; with E_bond 0.5-0.6 eV, matching the KMC equilibrium flux to the Hertz-Knudsen equilibrium flux at 2319 K gives x_s ~ 25 nm
+    range: [2, 50]
+    applicability: sets the terrace-centre supersaturation sigma_s,max ~ sigma_v L^2/(8 x_s^2) for L << x_s
+  kinetic_length_ascending:
+    value: 0.0
+    units: nm
+    status: assumed
+    source: perfect-sink step (default)
+  kinetic_length_descending:
+    value: 0.0
+    units: nm
+    status: assumed
+    source: no Ehrlich-Schwoebel barrier (default); 'inf' = full barrier
+  adatom_equilibrium_coverage:
+    value: 1.0e-3
+    units: dimensionless
+    status: assumed
+    source: prefactor only (linear/quadratic in rate), not in the exponent
+  condensation_coefficient:
+    value: 1.0
+    units: dimensionless
+    status: assumed
+    source: Hertz-Knudsen alpha used to invert CFD net carbon flux into sigma_v; sigma_v scales as 1/alpha, so alpha = 0.1 raises sigma_v tenfold
+    range: [0.05, 1.0]
+    applicability: remove by exporting seed-surface partial pressures from the CFD
+  polytype_excess_6H:
+    value: 0.0092
+    units: J/m2
+    status: paper-derived
+    source: Shiramomo et al. 2012 C-face 4H-6H surface-energy difference (-0.0092 J/m2), sign flipped as the cost of a 6H-stacked island on 4H
+  polytype_excess_3C:
+    value: 0.0147
+    units: J/m2
+    status: assumed
+    source: proxy equal to the intrinsic stacking-fault energy of 4H-SiC (literature ~14-15 mJ/m2; verify)
+  sic2_lj_sigma:
+    value: 4.2
+    units: angstrom
+    status: assumed
+    source: estimate for the Chapman-Enskog SiC2-Ar diffusivity in the no-CFD transport closure
+  sic2_lj_epsilon:
+    value: 300.0
+    units: K
+    status: assumed
+    source: estimate, as above
