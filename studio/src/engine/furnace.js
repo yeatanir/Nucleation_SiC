@@ -9,7 +9,7 @@ const RA = (typeof module !== 'undefined' && module.exports) ? require('./radiat
 const { SIG, MATERIALS } = PH;
 const MU0 = 4e-7 * Math.PI;
 
-const RECIPE_DEFAULTS = { Tset: 2050, tHeat: 5.2, tPump: 0.5, tGrow: 19.6, Tset2: 1960, tGrow2: 4.7, tCool: 34, coolSteps: 5, Tend: 1050, Phigh: 86660, Pgrow: 267, Pcool: 13332, tRepress: 0.5 };
+const RECIPE_DEFAULTS = { Tset: 2050, tHeat: 5.2, tPump: 0.5, tGrow: 19.6, Tset2: 1960, tGrow2: 4.7, tCool: 34, coolSteps: 5, Tend: 1050, Phigh: 86660, Pgrow: 267, Pcool: 13332, tRepress: 0.5, tHold: 0, pumpShape: 'log' };
 function recipeAt(R0, t) {
   if (R0 && R0.points && R0.points.length) {
     const P = R0.points, last = P[P.length - 1][0], on = t <= last;
@@ -18,17 +18,28 @@ function recipeAt(R0, t) {
     return { stage: !on ? 'Off' : grow ? 'Growth' : 'Ramp', Tsp: on ? it(1) + 273.15 : 300, P: p, on, grow: grow && on };
   }
   const R = Object.assign({}, RECIPE_DEFAULTS, R0 || {}), g2 = R.tGrow2 || 0;
-  const t1 = R.tHeat, t2 = t1 + R.tPump, t3 = t2 + R.tGrow, t3b = t3 + g2, t4 = t3b + R.tCool;
+  const t1 = R.tHeat + (R.tHold || 0), t2 = t1 + R.tPump, t3 = t2 + R.tGrow, t3b = t3 + g2, t4 = t3b + R.tCool;
   const Ts = R.Tset + 273.15, Ts2 = (R.Tset2 || R.Tset) + 273.15, Te = R.Tend + 273.15, Pc = R.Pcool || R.Phigh;
   const lr = (a, b, f) => Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * Math.min(1, Math.max(0, f)));
-  if (t < t1) return { stage: 'Heat-up', Tsp: 300 + (Ts - 300) * t / t1, P: R.Phigh, on: true, grow: false };
-  if (t < t2) return { stage: 'Pump-down', Tsp: Ts, P: lr(R.Phigh, R.Pgrow, (t - t1) / R.tPump), on: true, grow: false };
+  const pump = f => { f = Math.min(1, Math.max(0, f)); return R.pumpShape === 'linear' ? R.Phigh + (R.Pgrow - R.Phigh) * f : lr(R.Phigh, R.Pgrow, f); };
+  if (t < R.tHeat) return { stage: 'Heat-up', Tsp: 300 + (Ts - 300) * t / R.tHeat, P: R.Phigh, on: true, grow: false };
+  if (t < t1) return { stage: 'Conditioning', Tsp: Ts, P: R.Phigh, on: true, grow: false };
+  if (t < t2) return { stage: 'Pump-down', Tsp: Ts, P: pump((t - t1) / R.tPump), on: true, grow: false };
   if (t < t3) return { stage: 'Growth', Tsp: Ts, P: R.Pgrow, on: true, grow: true };
   if (t < t3b) return { stage: 'Growth 2', Tsp: Ts2, P: R.Pgrow, on: true, grow: true };
   if (t < t4) { const f = (t - t3b) / R.tCool, k = Math.min(R.coolSteps - 1, Math.floor(f * R.coolSteps)); return { stage: 'Cool-down', Tsp: Ts2 - (k + 1) * (Ts2 - Te) / R.coolSteps, P: lr(R.Pgrow, Pc, (t - t3b) / R.tRepress), on: true, grow: false }; }
   return { stage: 'Off', Tsp: 300, P: Pc, on: false, grow: false };
 }
-function recipeDuration(R0) { if (R0 && R0.points && R0.points.length) return R0.points[R0.points.length - 1][0]; const R = Object.assign({}, RECIPE_DEFAULTS, R0 || {}); return R.tHeat + R.tPump + R.tGrow + (R.tGrow2 || 0) + R.tCool; }
+function recipeDuration(R0) { if (R0 && R0.points && R0.points.length) return R0.points[R0.points.length - 1][0]; const R = Object.assign({}, RECIPE_DEFAULTS, R0 || {}); return R.tHeat + (R.tHold || 0) + R.tPump + R.tGrow + (R.tGrow2 || 0) + R.tCool; }
+function recipeGrowthStart(R0) { if (R0 && R0.points && R0.points.length) return 0; const R = Object.assign({}, RECIPE_DEFAULTS, R0 || {}); return R.tHeat + (R.tHold || 0) + R.tPump; }
+// output / coupling times, refined through pump-down and the first growth hour (same as thermal.output_times)
+function outputTimes(R0, total, every) {
+  const win = [];
+  if (!(R0 && R0.points && R0.points.length)) { const R = Object.assign({}, RECIPE_DEFAULTS, R0 || {}), t1 = R.tHeat + (R.tHold || 0), t2 = t1 + R.tPump; win.push([t1, t2 + 1, Math.min(every, Math.max(R.tPump / 12, 1 / 60))]); }
+  const out = []; let t = 0;
+  while (t < total - 1e-9) { let step = every; for (const [a, b, st] of win) { if (a - 1e-9 <= t && t < b - 1e-9) step = Math.min(step, st); else if (t < a - 1e-9 && a - 1e-9 < t + step) step = a - t; } t = Math.min(total, t + step); out.push(t); }
+  return out;
+}
 function diskF(a, d) { if (d <= 0) return 1; const R = a / d; if (R > 1e3) return 1; const S = 2 + 1 / (R * R); return 0.5 * (S - Math.sqrt(S * S - 4)); }
 
 // ------------------------------------------------------------------ induction
@@ -327,6 +338,6 @@ function createFurnace(spec, cs) {
   F.reset();
   return F;
 }
-const API = { RECIPE_DEFAULTS, recipeAt, recipeDuration, diskF, solveInduction, createCase, createFurnace };
+const API = { RECIPE_DEFAULTS, recipeAt, recipeDuration, recipeGrowthStart, outputTimes, diskF, solveInduction, createCase, createFurnace };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCFurnace = API;
 })(typeof self !== 'undefined' ? self : this);

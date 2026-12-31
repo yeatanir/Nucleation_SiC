@@ -19,7 +19,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from sic_pvt.reactor.spec import load_spec, spec_segments  # noqa: E402
 
 SRC = ROOT / "studio" / "src"
-ENGINE = ["geometry.js", "physics.js", "radiation.js", "furnace.js", "engine.js"]
+MICRO = ["steps.js", "kmc.js", "island.js", "polytype.js"]
+ENGINE = ["geometry.js", "physics.js", "radiation.js", "furnace.js", "nucleation.js", "engine.js"]
 THREE = ["three.min.js", "CopyShader.js", "LuminosityHighPassShader.js", "Pass.js", "MaskPass.js", "EffectComposer.js",
          "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js", "OrbitControls.js"]
 
@@ -51,7 +52,9 @@ def collect(include_private: bool) -> list[dict]:
 def build(include_private: bool, out: Path) -> Path:
     html = (SRC / "index.html").read_text()
     engine = "\n".join((SRC / "engine" / f).read_text() for f in ENGINE)
-    app = (SRC / "app.js").read_text().replace("%%PLAY%%", (SRC / "play.js").read_text())
+    app = (SRC / "app.js").read_text().replace("%%PLAY%%", (SRC / "play.js").read_text()).replace("%%VIEWS%%", (SRC / "views.js").read_text())
+    micro = "\n".join((SRC / "micro" / f).read_text() for f in MICRO)
+    kmc = (SRC / "micro" / "kmc.js").read_text()
     vendor = ROOT / "studio" / "vendor" / "three-r147"
     three = "/* three.js r147, MIT licence (studio/vendor/three-r147/LICENSE) */\n" + "\n".join((vendor / f).read_text() for f in THREE)
     scene = (SRC / "scene3d.js").read_text()
@@ -62,6 +65,7 @@ def build(include_private: bool, out: Path) -> Path:
             raise SystemExit(f"{name} contains </script")
     html = html.replace("%%NOTES%%", notes).replace("%%EXAMPLES%%", examples)
     html = html.replace("%%ENGINE%%", engine).replace("%%ENGINE_MAIN%%", engine)
+    html = html.replace("%%KMC%%", kmc).replace("%%MICRO%%", micro)
     html = html.replace("%%THREE%%", three.replace("%%", "%\\u0025")).replace("%%SCENE%%", scene).replace("%%APP%%", app)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html)

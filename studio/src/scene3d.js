@@ -250,8 +250,7 @@ function create(container) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     controls.update();
     if (coilMesh) coilMesh.material.emissiveIntensity = powerFrac * (0.5 + 0.5 * Math.sin((now - t0) / 1000 * 6.0)) * 0.55;
-    stepParticles(dt);
-    composer.render();
+    if (!api.paused) { stepParticles(dt); composer.render(); }
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);

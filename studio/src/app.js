@@ -369,12 +369,14 @@ function parseLog(text, name) {
 
 // ------------------------------------------------------------------ wiring
 const SUBS = ['furnace', 'run', 'fields', 'seed'];
+const VIEWS = ['furnace', 'boule', 'morphology', 'atoms'];
 function go(tab) {
-  const top = SUBS.includes(tab) ? 'analyze' : tab;
-  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === top)); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + top));
+  if (tab === 'play') tab = 'furnace';
+  const top = SUBS.includes(tab) ? 'analyze' : VIEWS.includes(tab) ? 'play' : tab;
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (top === 'play' ? tab : top))); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + top));
   if (top === 'analyze') { const sub = SUBS.includes(tab) ? tab : (S.sub || 'furnace'); S.sub = sub; $$('#subnav button').forEach(b => b.classList.toggle('on', b.dataset.sub === sub)); $$('.sub').forEach(p => p.classList.toggle('on', p.id === 'page-' + sub));
     if (sub === 'run') renderRunCharts(); if (sub === 'fields') renderFields(); if (sub === 'seed') renderSeed(); if (sub === 'furnace') renderGeo(); }
-  if (top === 'play' && Play.scene) setTimeout(() => Play.scene.resize(), 0);
+  if (top === 'play') { Views.setView(tab); if (Play.scene && tab === 'furnace') setTimeout(() => Play.scene.resize(), 0); } else Views.setView('furnace-hidden');
 }
 function setGeoMode(m) { S.geoMode = m; $$('#geoMode button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); renderGeo(); }
 function renderAll() { renderFurnacePage(); renderResults(); }
@@ -421,6 +423,7 @@ function alertBox(msg) { $('#problems').insertAdjacentHTML('afterbegin', `<div c
 function readFile(f) { if (!f) return; f.text().then(t => { try { importText(f.name, t); } catch (e) { go('furnace'); alertBox(e.message); } }); }
 
 %%PLAY%%
+%%VIEWS%%
 wire(); Play.init(); loadExamples(); renderEngineChip(); detectPython();
 window.SiCStudio = { S, importText, doSteady, doRun, go, Play };
 })();

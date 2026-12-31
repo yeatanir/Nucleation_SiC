@@ -703,3 +703,30 @@ reactor_cavity_radiation:
     units: categorical
     status: model-choice
     source: Chapman-Enskog with Lennard-Jones parameters (Si Svehla 1962; Si2C, SiC2 assumed). Alternative "kaldis" = 5e-6 (T/273)^1.8 (1e5/P) m2/s (Kaldis & Piechotka 1994, used by Ramadan et al. 2026); ours is 1.7-2.4x higher at 2500 K. Dominant growth-rate uncertainty at low pressure together with the Stefan factor.
+
+reactor_nucleation_map:
+  tsd_density_cm2:
+    value: 1.0e3
+    units: cm^-2
+    status: literature
+    source: Arzig et al. arXiv:1912.06506 Table 1 (TSD 0.9-1.0e3 cm^-2 near the facet, 75 mm PVT)
+  facet_model:
+    value: brice_lag
+    units: categorical
+    status: model-choice
+    source: Brice 1970 / Voronkov facet lag, vapour form delta = (sigma_f - sigma_v)/(dsigma/dT * G_T,crystal); sigma_f from BCF spiral sigma_1 = 19 beta Omega/(2 x_s kT)
+    applicability: facet size scales with x_s and edge energy; calibrate against a measured facet diameter
+  n_phi:
+    value: 36
+    units: sectors
+    status: numerical
+  edge_window_mm:
+    value: 10
+    units: mm
+    status: assumed
+    source: wall faces within this distance of the seed edge enter the Yang guardrail
+  edge_onset_calibration:
+    value: {S_star: 1.43, T_K: 2700, J_onset_m2_h: 1.0, J0_m2_s: 1.0e30, gamma_eff_J_m2: 0.415}
+    units: mixed
+    status: calibrated-to-paper
+    source: Yang et al. 2022 onset under their interfacial-energy assumptions; not a universal limit

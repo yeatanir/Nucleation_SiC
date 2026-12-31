@@ -27,7 +27,8 @@ from .materials import MATERIALS, SIGMA_SB, ThermalOptions, conductivity, heat_c
 from .spec import CaseGeometry, resolve
 
 RECIPE_DEFAULTS = {"Tset": 2050.0, "tHeat": 5.2, "tPump": 0.5, "tGrow": 19.6, "Tset2": 1960.0, "tGrow2": 4.7, "tCool": 34.0,
-                   "coolSteps": 5, "Tend": 1050.0, "Phigh": 86660.0, "Pgrow": 267.0, "Pcool": 13332.0, "tRepress": 0.5}
+                   "coolSteps": 5, "Tend": 1050.0, "Phigh": 86660.0, "Pgrow": 267.0, "Pcool": 13332.0, "tRepress": 0.5,
+                   "tHold": 0.0, "pumpShape": "log"}
 
 
 def recipe_at(R: dict, t: float) -> dict:
@@ -41,17 +42,25 @@ def recipe_at(R: dict, t: float) -> dict:
         return {"stage": "Growth" if grow and on else ("Off" if not on else "Ramp"), "Tsp": Tsp if on else 300.0, "P": P, "on": on, "grow": grow and on}
     R = {**RECIPE_DEFAULTS, **R}
     g2 = R.get("tGrow2", 0) or 0
-    t1 = R["tHeat"]; t2 = t1 + R["tPump"]; t3 = t2 + R["tGrow"]; t3b = t3 + g2; t4 = t3b + R["tCool"]
+    th = R.get("tHold") or 0.0
+    t1 = R["tHeat"] + th; t2 = t1 + R["tPump"]; t3 = t2 + R["tGrow"]; t3b = t3 + g2; t4 = t3b + R["tCool"]
     Ts = R["Tset"] + 273.15; Ts2 = (R.get("Tset2") or R["Tset"]) + 273.15; Te = R["Tend"] + 273.15
     Pc = R.get("Pcool") or R["Phigh"]
 
     def logramp(a, b, f):
         f = min(1.0, max(0.0, f))
         return math.exp(math.log(a) + (math.log(b) - math.log(a)) * f)
+    def pump(f):
+        f = min(1.0, max(0.0, f))
+        if R.get("pumpShape") == "linear":                 # linear in P: most of the decade drop comes at the end
+            return R["Phigh"] + (R["Pgrow"] - R["Phigh"]) * f
+        return logramp(R["Phigh"], R["Pgrow"], f)          # "log": exponential decay, constant time constant
+    if t < R["tHeat"]:
+        return {"stage": "Heat-up", "Tsp": 300 + (Ts - 300) * t / R["tHeat"], "P": R["Phigh"], "on": True, "grow": False}
     if t < t1:
-        return {"stage": "Heat-up", "Tsp": 300 + (Ts - 300) * t / t1, "P": R["Phigh"], "on": True, "grow": False}
+        return {"stage": "Conditioning", "Tsp": Ts, "P": R["Phigh"], "on": True, "grow": False}
     if t < t2:
-        return {"stage": "Pump-down", "Tsp": Ts, "P": logramp(R["Phigh"], R["Pgrow"], (t - t1) / R["tPump"]), "on": True, "grow": False}
+        return {"stage": "Pump-down", "Tsp": Ts, "P": pump((t - t1) / R["tPump"]), "on": True, "grow": False}
     if t < t3:
         return {"stage": "Growth", "Tsp": Ts, "P": R["Pgrow"], "on": True, "grow": True}
     if t < t3b:
@@ -68,7 +77,36 @@ def recipe_duration(R: dict) -> float:
     if R.get("points"):
         return float(np.asarray(R["points"], float)[-1, 0])
     R = {**RECIPE_DEFAULTS, **R}
-    return R["tHeat"] + R["tPump"] + R["tGrow"] + (R.get("tGrow2") or 0) + R["tCool"]
+    return R["tHeat"] + (R.get("tHold") or 0) + R["tPump"] + R["tGrow"] + (R.get("tGrow2") or 0) + R["tCool"]
+
+
+def recipe_growth_start(R: dict) -> float:
+    if R.get("points"):
+        return 0.0
+    Rr = {**RECIPE_DEFAULTS, **R}
+    return Rr["tHeat"] + (Rr.get("tHold") or 0.0) + Rr["tPump"]
+
+
+def output_times(R: dict, total: float, every: float) -> list:
+    """Output/coupling times (h): every `every`, refined to max(tPump/12, 1 min) through pump-down and the first
+    growth hour, where σ and the nucleation hazard change fastest. Identical in the browser engine."""
+    win = []
+    if not R.get("points"):
+        Rr = {**RECIPE_DEFAULTS, **R}
+        t1 = Rr["tHeat"] + (Rr.get("tHold") or 0.0)
+        t2 = t1 + Rr["tPump"]
+        win.append((t1, t2 + 1.0, min(every, max(Rr["tPump"] / 12.0, 1.0 / 60.0))))
+    out, t = [], 0.0
+    while t < total - 1e-9:
+        step = every
+        for a, b, st in win:
+            if a - 1e-9 <= t < b - 1e-9:
+                step = min(step, st)
+            elif t < a - 1e-9 < t + step:
+                step = a - t
+        t = min(total, t + step)
+        out.append(t)
+    return out
 
 
 def disk_view_factor(a, d):
