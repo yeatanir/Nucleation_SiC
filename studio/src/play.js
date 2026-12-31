@@ -14,6 +14,9 @@ const Play = (() => {
     { id: 'cin', name: 'Graphite inclusions', unit: 'a_C', range: () => [0.5, 1], val: r => r.a_C_max, zones: [[0.5, 0.97, 'ok'], [0.97, 0.999, 'warn'], [0.999, 1, 'bad']], dec: 3, bad: r => r.faces_C_rich > 0 },
     { id: 'shape', name: 'Front shape', unit: 'edge/centre', range: () => [0, 1.4], val: r => r.rate_center_mm_h > 0.02 ? r.rate_edge_mm_h / r.rate_center_mm_h : null, zones: [[0, 0.55, 'warn'], [0.55, 1.0, 'ok'], [1.0, 1.4, 'bad']], dec: 2 },
     { id: 'wall', name: 'Seed-edge polycrystal', unit: 'S', range: () => [1, 1.6], val: r => r.S_edge_max, zones: [[1, 1.3, 'ok'], [1.3, 1.43, 'warn'], [1.43, 1.6, 'bad']], dec: 3 },
+    { id: 'graph', name: 'Source graphitized', unit: '% of volume', range: () => [0, 100], val: r => r.source_graphitized_frac != null ? 100 * r.source_graphitized_frac : null, zones: [[0, 40, 'ok'], [40, 75, 'warn'], [75, 100, 'bad']], dec: 0 },
+    { id: 'left', name: 'Source SiC left', unit: '% of charge', range: () => [0, 100], val: r => r.source_SiC_left_frac != null ? 100 * r.source_SiC_left_frac : null, zones: [[0, 15, 'bad'], [15, 35, 'warn'], [35, 100, 'ok']], dec: 0 },
+    { id: 'pcr', name: 'Polycrystal deposit', unit: 'g', log: [0.1, 1000], val: r => r.poly_mass_g, zones: [[0.1, 50, 'ok'], [50, 300, 'warn'], [300, 1000, 'bad']], dec: 0, zeroText: 'none' },
   ];
   const ZC = { ok: '#33e0a6', warn: '#ffb547', bad: '#ff5a5f' };
   const A0 = 200, A1 = -20;
@@ -58,6 +61,13 @@ const Play = (() => {
     if ((row.S_edge_max || 0) >= 1.43 && !((p.S_edge_max || 0) >= 1.43)) toast('Seed edge above the Yang onset (S ≥ 1.43): polycrystalline rim risk', 'bad');
     if (row.rate_center_mm_h > 0 && row.rate_edge_mm_h > row.rate_center_mm_h && !(p.rate_edge_mm_h > p.rate_center_mm_h)) toast('Front turning concave: the edge grows faster than the centre', 'warn');
     for (const m of [5, 10, 15, 20, 30]) if ((row.thickness_center_mm || 0) >= m && !P.milestones.has(m)) { P.milestones.add(m); toast(`${m} mm of crystal grown`, 'good'); }
+    const gf = 100 * (row.source_graphitized_frac || 0);
+    for (const [m, txt, kind] of [[25, 'Source 25 % graphitized: the hot rim of the powder is turning to carbon', 'warn'], [50, 'Source half graphitized: vapour turns Si-poor as the carbon skeleton grows', 'warn'], [75, 'Source 75 % graphitized: supply is running out', 'bad']])
+      if (gf >= m && !P.milestones.has('g' + m)) { P.milestones.add('g' + m); toast(txt, kind); }
+    if ((row.source_porosity_min || 1) <= 0.36 && !P.milestones.has('dense')) { P.milestones.add('dense'); toast('A recrystallized, densified layer has formed in the source (porosity ≈ 35 %)', 'warn'); }
+    if ((row.poly_faces_nucleated || 0) > 0 && !((p.poly_faces_nucleated || 0) > 0)) toast(`Polycrystal nucleated on ${row.poly_faces_nucleated} graphite faces (siliconized walls, holder, plate)`, 'warn');
+    for (const m of [1, 10, 25, 50]) if ((row.poly_cells || 0) >= m && !P.milestones.has('pc' + m)) { P.milestones.add('pc' + m); toast(m === 1 ? 'Polycrystal crust has filled its first cavity cell' : `Polycrystal crust now fills ${m} cavity cells`, m >= 25 ? 'bad' : 'warn'); }
+    if ((row.poly_seed_edge_mm || 0) >= 1 && !P.milestones.has('pe1')) { P.milestones.add('pe1'); toast(`Polycrystal at the seed edge is ${row.poly_seed_edge_mm.toFixed(1)} mm thick: it can grow into the boule rim`, 'bad'); }
     P.prev = row;
   }
   function stageList() {
@@ -89,13 +99,14 @@ const Play = (() => {
   function keyOf() { return S.grid ? `${S.cur.name}|${S.grid.NR}x${S.grid.NZ}|${S.geo.material.join('').length}|${JSON.stringify(S.cur.spec.regions || []).length}` : ''; }
   function syncConsole() {
     const R = Object.assign({}, FU.RECIPE_DEFAULTS, S.cur.spec.recipe || {}), sh = (S.cur.spec.coil || {}).shift_mm || 0;
-    $('#rT').value = R.Tset; $('#rP').value = sliderFromP(R.Pgrow); $('#rG').value = R.tGrow; $('#rC').value = sh; labels();
+    $('#rT').value = R.Tset; $('#rP').value = sliderFromP(R.Pgrow); $('#rG').value = R.tGrow; $('#rC').value = sh; $('#rPlate').checked = !!(S.cur.spec.process || {}).porous_plate; labels();
     $('#cName').textContent = S.cur.name.length > 26 ? S.cur.name.slice(0, 25) + '…' : S.cur.name;
   }
   function labels() { const p = pFromSlider(+$('#rP').value); $('#vT').textContent = `${$('#rT').value} °C`; $('#vP').textContent = `${(p / 133.322).toFixed(p < 1333 ? 2 : 0)} Torr · ${p.toFixed(0)} Pa`; $('#vG').textContent = `${(+$('#rG').value).toFixed(1)} h`; const c = +$('#rC').value; $('#vC').textContent = `${c > 0 ? '+' : ''}${c} mm`; }
   function fromConsole(e) {
     const R = S.cur.spec.recipe = S.cur.spec.recipe || {}; R.Tset = +$('#rT').value; if (R.Tset2 == null || e && e.target.id === 'rT') R.Tset2 = R.Tset2 != null ? R.Tset2 : R.Tset;
     R.Pgrow = Math.round(pFromSlider(+$('#rP').value)); R.tGrow = +$('#rG').value; S.cur.spec.coil = S.cur.spec.coil || {}; S.cur.spec.coil.shift_mm = +$('#rC').value;
+    const pr = S.cur.spec.process = S.cur.spec.process || {}; if ($('#rPlate').checked) pr.porous_plate = pr.porous_plate || { gap_mm: 10, thickness_mm: 3, porosity: 0.4 }; else delete pr.porous_plate;
     labels(); renderStages(); renderRecipe(); renderSettings(); $('#st_T').value = R.Tset; $('#st_P').value = R.Pgrow;
   }
   function live(f, row, snap) {
@@ -140,7 +151,7 @@ const Play = (() => {
     try { if (!window.THREE || !window.SiCScene3D) throw new Error('no three'); const t = document.createElement('canvas'); if (!(t.getContext('webgl2') || t.getContext('webgl'))) throw new Error('no webgl'); P.scene = SiCScene3D.create($('#stage')); }
     catch (e) { $('#nogl').style.display = 'flex'; P.scene = null; }
     buildGauges(); hud(null);
-    ['#rT', '#rP', '#rG', '#rC'].forEach(s => { $(s).oninput = labels; $(s).onchange = fromConsole; });
+    ['#rT', '#rP', '#rG', '#rC', '#rPlate'].forEach(s => { $(s).oninput = labels; $(s).onchange = fromConsole; });
     $('#playRun').onclick = () => { fromConsole(); P.prev = null; P.milestones = new Set(); if (P.scene) { P.scene.setFrame(coldFrame()); } doRun(); };
     $('#playSteady').onclick = () => { fromConsole(); steadyPlay(); };
     $('#scrub').oninput = e => { stopReplay(); showIndex(+e.target.value); };

@@ -730,3 +730,69 @@ reactor_nucleation_map:
     units: mixed
     status: calibrated-to-paper
     source: Yang et al. 2022 onset under their interfacial-energy assumptions; not a universal limit
+
+reactor_source_bed:
+  # Reacting SiC powder source and porous graphite plate, src/sic_pvt/reactor/source_bed.py (added 2026-12-31)
+  source_grain_mm:
+    value: 1.0
+    units: mm
+    status: literature
+    source: Chen et al., Mater. Adv. 7 (2026) 1311, ESI (1 mm particles)
+  source_area_factor:
+    value: 0.8
+    units: dimensionless
+    status: literature
+    source: Chen 2026 ESI eq 5 (alpha, fraction of grain surface that exchanges)
+  source_sticking:
+    value: 0.012
+    units: dimensionless
+    status: literature
+    source: SiC2 sublimation coefficient used by Chen 2026 (after Alao 2022); applied to all three species
+    range: [0.003, 0.05]
+  source_porosity:
+    value: 0.65
+    units: dimensionless
+    status: literature
+    source: Chen 2026 initial bed porosity
+  residue_density:
+    value: 550
+    units: kg/m3
+    status: assumed
+    source: pseudomorphic carbon left by a fully converted grain (SiC grain density x C mass fraction x shrink); keeps graphitized zones near the initial porosity, as Chen's CT shows
+    range: [350, 900]
+  residue_k:
+    value: 3.0
+    units: W/(m K)
+    status: assumed
+    source: solid conductivity of the graphitized skeleton; graphitized powder insulates (Steiner/Wellmann laser flash, Materials 12, 2019)
+    range: [1, 10]
+  pore_close:
+    value: 0.35
+    units: dimensionless
+    status: calibrated-to-paper
+    source: open exchange area falls to zero at this porosity; set by the densest recrystallized layer Chen 2026 measured (37-42 % at the top centre after 168 h)
+    applicability: limits recrystallization clogging; check against your own CT/porosity data
+  plate_pore_mm:
+    value: 0.05
+    units: mm
+    status: assumed
+    source: pore size of the porous graphite plate (exchange area per volume)
+  porous_plate:
+    value: {gap_mm: 10, thickness_mm: 3, porosity: 0.4}
+    units: mixed
+    status: literature
+    source: Chen 2026 PG plate design (+33 % growth, +29 % utilization reported)
+
+reactor_polycrystal:
+  # Parasitic polycrystal and wall siliconization, src/sic_pvt/reactor/poly_deposit.py (added 2026-12-31)
+  wall_passivation_um:
+    value: 30
+    units: um
+    status: assumed
+    source: SiC conversion layer thickness delta0 at which wall uptake halves (alpha_w / (1 + delta/delta0), parabolic layer growth); also the layer at which a siliconized face counts as SiC for polycrystal growth
+    range: [5, 200]
+  poly_conductivity_factor:
+    value: 0.7
+    units: dimensionless
+    status: assumed
+    source: polycrystalline SiC conductivity relative to single crystal (grain boundaries)

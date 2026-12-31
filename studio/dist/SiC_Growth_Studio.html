@@ -120,13 +120,14 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
     <div class="ctl"><div class="lab"><span>Pyrometer setpoint</span><b id="vT"></b></div><input type="range" id="rT" min="1850" max="2350" step="5"></div>
     <div class="ctl"><div class="lab"><span>Growth pressure (Ar)</span><b id="vP"></b></div><input type="range" id="rP" min="0" max="1" step="0.005"></div>
     <div class="ctl"><div class="lab"><span>Growth time</span><b id="vG"></b></div><input type="range" id="rG" min="2" max="80" step="0.5"></div>
-    <div class="ctl"><div class="lab"><span>Coil height</span><b id="vC"></b></div><input type="range" id="rC" min="-60" max="60" step="2.5"></div>
+    <div class="ctl"><div class="lab"><span>Coil height</span><b id="vC"></b></div><input type="range" id="rC" min="-120" max="60" step="2.5"></div>
+    <label class="ctl small" style="display:flex;gap:8px;align-items:center;color:var(--mute)" title="Chen et al. 2026: a porous graphite plate 10 mm above the source, 3 mm thick, porosity 0.4"><input type="checkbox" id="rPlate"> Porous graphite plate over the source</label>
     <div class="btnrow"><button class="primary" id="playRun">▶ Run recipe</button><button id="playSteady" title="Steady state at the setpoint and growth pressure">Steady</button></div>
     <div class="bar" style="margin-top:10px"><i id="playBar"></i></div>
     <div class="small muted" id="playStatus" style="margin-top:6px">Drag the view to orbit; scroll to zoom.</div>
   </div>
   <div class="glass" id="hud"><h4><span>Growth front</span><span id="hudTime" style="text-transform:none;letter-spacing:0"></span></h4><div class="gauges" id="gauges"></div></div>
-  <div class="glass" id="legend3d"><span><i style="background:var(--si)"></i>Si</span><span><i style="background:var(--vap)"></i>Si₂C</span><span><i style="background:var(--sic2)"></i>SiC₂</span><span><i style="background:var(--grow)"></i>boule</span></div>
+  <div class="glass" id="legend3d"><span><i style="background:var(--si)"></i>Si</span><span><i style="background:var(--vap)"></i>Si₂C</span><span><i style="background:var(--sic2)"></i>SiC₂</span><span><i style="background:var(--grow)"></i>boule</span><span><i style="background:#b5c24a"></i>polycrystal</span><span><i style="background:#0e0e10;border:1px solid #444"></i>graphitized source</span></div>
   <div class="glass" id="timeline">
     <div class="tl-top"><button id="tlPlay" title="Replay the run" disabled>▶</button><div class="stages" id="stages"></div><span id="tlTime" class="small">—</span></div>
     <input type="range" id="scrub" min="0" max="0" value="0" step="1" aria-label="Time" disabled>
@@ -194,11 +195,13 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
    <div class="card"><h3>Growth <small>rate mm/h · thickness mm</small></h3><canvas class="c2d" id="chG" height="260"></canvas></div>
    <div class="card"><h3>Surface chemistry <small>carbon activity a_C and silicon activity a_Si at the front</small></h3><canvas class="c2d" id="chA" height="260"></canvas></div>
    <div class="card"><h3>Silicon budget <small>uptake by graphite walls and leak through them, mol/s</small></h3><canvas class="c2d" id="chW" height="260"></canvas></div>
+   <div class="card"><h3>Source evolution <small>graphitized and remaining SiC, % · recrystallized, g</small></h3><canvas class="c2d" id="chSrc" height="260"></canvas></div>
+   <div class="card"><h3>Polycrystal deposits <small>mass g · film at the seed edge and on the walls, mm</small></h3><canvas class="c2d" id="chPoly" height="260"></canvas></div>
   </div></div></div>
  <!-- fields -->
  <div class="sub" id="page-fields"><div class="cols">
   <div class="card"><h3><span>Field</span><small id="fldTime"></small></h3>
-   <div class="row small" style="margin-bottom:8px"><div class="seg" id="fldMode"><button data-m="T" class="on">Temperature</button><button data-m="Q">Induction heat</button><button data-m="SiC2">p SiC₂</button><button data-m="Si">p Si</button><button data-m="S">SiC supersaturation</button></div></div>
+   <div class="row small" style="margin-bottom:8px"><div class="seg" id="fldMode"><button data-m="T" class="on">Temperature</button><button data-m="Q">Induction heat</button><button data-m="SiC2">p SiC₂</button><button data-m="Si">p Si</button><button data-m="S">SiC supersaturation</button><button data-m="G">Source graphitization</button><button data-m="E">Source porosity</button></div></div>
    <div class="geo-wrap"><canvas class="c2d" id="fld" height="640"></canvas><div class="tip" id="fldTip"></div></div>
    <input type="range" id="fldSlider" min="0" max="0" value="0" style="margin-top:10px" aria-label="Time"></div>
   <div class="stack"><div class="card"><h3>Colour scale</h3><canvas class="c2d" id="fldBar" height="46"></canvas><p class="small muted" id="fldNote" style="margin:8px 0 0"></p></div>
@@ -256,6 +259,9 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
 <li><b>Boule:</b> cavity cells below the seed turn into crystal as the local thickness grows, so the growth front moves toward the source.</li>
 </ul>
 
+<h2>Source and polycrystal</h2>
+<p>The powder source is a porous bed (Chen et al., Mater. Adv. 2026): hot grains lose Si first and <b>graphitize</b> (the source darkens), cooler grains take vapour back and <b>recrystallize</b> (pale crust, porosity down to 35 %). Graphitized zones insulate and feed Si-poor vapour; dense zones slow transport. Tick <i>Porous graphite plate</i> to add Chen's plate 10 mm above the source: in the generic furnace it raises the crystal mass by about 30 %.</p>
+<p>Graphite near the seed and on the walls first <b>siliconizes</b>, then grows <b>polycrystal</b> wherever the vapour is supersaturated (olive crust). Films are drawn at their true thickness; once a cell's deposits match its volume it becomes solid and the crust advances. The gauges show the graphitized share, the SiC left and the polycrystal mass.</p>
 <h2>Calibration status</h2>
 <ul>
 <li><b>Furnace heat balance:</b> material laws and calibration knobs come from Growth Studio 5, fitted to furnace log 1794906604 (felt k × 0.8, pore-gas share 1.8, ageing 0.07 /h). With the induction solver the coil efficiency refits to 0.69. Power then follows the log through growth, including the rise from felt ageing.</li>
@@ -275,7 +281,7 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
 <p><code>pip install -e .</code>, then <code>sic-pvt studio</code>. The page reloads on the Python engine (the chip in the header turns green). From the command line: <code>sic-pvt import my.dxf -o furnaces/mine/furnace.json</code>, <code>sic-pvt check …</code>, <code>sic-pvt steady … --T 2050 --P 267</code>, <code>sic-pvt run … -o outputs/run1</code>.</p>
 </div></section>
 
-<script type="application/json" id="examples">[{"spec":{"schema":"sic_pvt.furnace.v1","name":"Generic 150 mm PVT hot zone (example)","geometry":{"axis_x_mm":0.0,"tol_mm":0.05,"drop_frame":false,"segments":[[0.0,0.0,102.0,0.0],[102.0,0.0,102.0,230.0],[102.0,230.0,0.0,230.0],[0.0,25.0,90.0,25.0],[90.0,25.0,90.0,210.0],[90.0,210.0,0.0,210.0],[0.0,110.0,90.0,110.0],[0.0,205.0,76.0,205.0],[76.0,205.0,76.0,210.0],[90.0,150.0,82.0,150.0],[82.0,150.0,78.0,203.0],[78.0,203.0,90.0,203.0],[15.0,-80.0,147.0,-80.0],[147.0,-80.0,147.0,285.0],[147.0,285.0,15.0,285.0],[15.0,285.0,15.0,230.0],[15.0,-80.0,15.0,0.0],[150.0,-80.0,156.0,-80.0],[156.0,-80.0,156.0,320.0],[156.0,320.0,150.0,320.0],[150.0,320.0,150.0,-80.0],[0.0,-95.0,200.0,-95.0],[200.0,-95.0,200.0,-80.0],[200.0,-80.0,0.0,-80.0],[205.0,-30.0,217.0,-30.0],[217.0,-30.0,217.0,0.0],[217.0,0.0,205.0,0.0],[205.0,0.0,205.0,-30.0],[205.0,12.0,217.0,12.0],[217.0,12.0,217.0,42.0],[217.0,42.0,205.0,42.0],[205.0,42.0,205.0,12.0],[205.0,54.0,217.0,54.0],[217.0,54.0,217.0,84.0],[217.0,84.0,205.0,84.0],[205.0,84.0,205.0,54.0],[205.0,96.0,217.0,96.0],[217.0,96.0,217.0,126.0],[217.0,126.0,205.0,126.0],[205.0,126.0,205.0,96.0],[205.0,138.0,217.0,138.0],[217.0,138.0,217.0,168.0],[217.0,168.0,205.0,168.0],[205.0,168.0,205.0,138.0],[205.0,180.0,217.0,180.0],[217.0,180.0,217.0,210.0],[217.0,210.0,205.0,210.0],[205.0,210.0,205.0,180.0],[205.0,222.0,217.0,222.0],[217.0,222.0,217.0,252.0],[217.0,252.0,205.0,252.0],[205.0,252.0,205.0,222.0]]},"grid":{"max_cell_mm":[3.5,4.0]},"regions":[{"point":[60,12],"material":"graphite","role":"","label":"crucible"},{"point":[45,70],"material":"sic_powder","role":"source","label":"SiC powder"},{"point":[40,160],"material":"gas","role":"growth_cavity","label":"growth cavity"},{"point":[40,207.5],"material":"sic_crystal","role":"seed","label":"seed \u00d8152"},{"point":[86,180],"material":"graphite","role":"","label":"guide ring"},{"point":[120,100],"material":"graphite_felt","role":"","label":"felt"},{"point":[153,100],"material":"quartz","role":"","label":"quartz tube"},{"point":[100,-87],"material":"cold","role":"","label":"water-cooled base"},{"point":[5,-40],"material":"gas","role":"","label":"bottom sight tube"},{"point":[211,-15],"material":"coil","role":"","label":"coil turn 1"},{"point":[211,27],"material":"coil","role":"","label":"coil turn 2"},{"point":[211,69],"material":"coil","role":"","label":"coil turn 3"},{"point":[211,111],"material":"coil","role":"","label":"coil turn 4"},{"point":[211,153],"material":"coil","role":"","label":"coil turn 5"},{"point":[211,195],"material":"coil","role":"","label":"coil turn 6"},{"point":[211,237],"material":"coil","role":"","label":"coil turn 7"}],"coil":{"frequency_hz":10000,"max_power_W":50000,"efficiency":0.6,"shift_mm":0},"pyrometers":{"top":{"point":[1,260],"look":"down","emissivity_window":0.72,"wavelength_um":0.9,"control":true},"bottom":{"point":[1,-20],"look":"up","emissivity_window":0.72,"wavelength_um":0.9}},"boundary":{"T_ambient_K":300,"T_cold_K":300,"contact_htc":200,"view_factor_scale":1.0,"convection_htc_atm":2.0},"thermal":{"felt_k_scale":0.8,"felt_gas_fraction":1.8,"cavity_emissivity":0.8},"process":{"offcut_deg":4.0,"condensation_coefficient":0.1,"surface_model":"stoichiometric","wall_condition":"reactive","wall_sticking":0.02,"wall_permeance_m_s":0.001,"diffusivity":"chapman_enskog"},"recipe":{"Tset":2100,"tHeat":5,"tPump":0.5,"tGrow":40,"Tset2":2100,"tGrow2":0,"tCool":20,"Pgrow":400},"ageing":{"rate_per_h":0.0}},"source":"examples"},{"spec":{"schema":"sic_pvt.furnace.v1","name":"COMSOL demo layout, 60 mm seed (example)","geometry":{"axis_x_mm":0.0,"tol_mm":0.05,"drop_frame":false,"segments":[[0.0,-20.0,71.0,-20.0],[71.0,-20.0,71.0,100.0],[71.0,100.0,0.0,100.0],[0.0,0.0,65.0,0.0],[65.0,0.0,65.0,80.0],[65.0,80.0,0.0,80.0],[0.0,50.0,65.0,50.0],[0.0,75.0,30.0,75.0],[30.0,75.0,30.0,80.0],[10.0,140.0,111.0,140.0],[111.0,140.0,111.0,-60.0],[111.0,-60.0,5.0,-60.0],[5.0,-60.0,5.0,-20.0],[10.0,100.0,10.0,140.0],[155.0,-20.0,154.829629,-18.705905],[154.829629,-18.705905,154.330127,-17.5],[154.330127,-17.5,153.535534,-16.464466],[153.535534,-16.464466,152.5,-15.669873],[152.5,-15.669873,151.294095,-15.170371],[151.294095,-15.170371,150.0,-15.0],[150.0,-15.0,148.705905,-15.170371],[148.705905,-15.170371,147.5,-15.669873],[147.5,-15.669873,146.464466,-16.464466],[146.464466,-16.464466,145.669873,-17.5],[145.669873,-17.5,145.170371,-18.705905],[145.170371,-18.705905,145.0,-20.0],[145.0,-20.0,145.170371,-21.294095],[145.170371,-21.294095,145.669873,-22.5],[145.669873,-22.5,146.464466,-23.535534],[146.464466,-23.535534,147.5,-24.330127],[147.5,-24.330127,148.705905,-24.829629],[148.705905,-24.829629,150.0,-25.0],[150.0,-25.0,151.294095,-24.829629],[151.294095,-24.829629,152.5,-24.330127],[152.5,-24.330127,153.535534,-23.535534],[153.535534,-23.535534,154.330127,-22.5],[154.330127,-22.5,154.829629,-21.294095],[154.829629,-21.294095,155.0,-20.0],[155.0,5.0,154.829629,6.294095],[154.829629,6.294095,154.330127,7.5],[154.330127,7.5,153.535534,8.535534],[153.535534,8.535534,152.5,9.330127],[152.5,9.330127,151.294095,9.829629],[151.294095,9.829629,150.0,10.0],[150.0,10.0,148.705905,9.829629],[148.705905,9.829629,147.5,9.330127],[147.5,9.330127,146.464466,8.535534],[146.464466,8.535534,145.669873,7.5],[145.669873,7.5,145.170371,6.294095],[145.170371,6.294095,145.0,5.0],[145.0,5.0,145.170371,3.705905],[145.170371,3.705905,145.669873,2.5],[145.669873,2.5,146.464466,1.464466],[146.464466,1.464466,147.5,0.669873],[147.5,0.669873,148.705905,0.170371],[148.705905,0.170371,150.0,0.0],[150.0,0.0,151.294095,0.170371],[151.294095,0.170371,152.5,0.669873],[152.5,0.669873,153.535534,1.464466],[153.535534,1.464466,154.330127,2.5],[154.330127,2.5,154.829629,3.705905],[154.829629,3.705905,155.0,5.0],[155.0,30.0,154.829629,31.294095],[154.829629,31.294095,154.330127,32.5],[154.330127,32.5,153.535534,33.535534],[153.535534,33.535534,152.5,34.330127],[152.5,34.330127,151.294095,34.829629],[151.294095,34.829629,150.0,35.0],[150.0,35.0,148.705905,34.829629],[148.705905,34.829629,147.5,34.330127],[147.5,34.330127,146.464466,33.535534],[146.464466,33.535534,145.669873,32.5],[145.669873,32.5,145.170371,31.294095],[145.170371,31.294095,145.0,30.0],[145.0,30.0,145.170371,28.705905],[145.170371,28.705905,145.669873,27.5],[145.669873,27.5,146.464466,26.464466],[146.464466,26.464466,147.5,25.669873],[147.5,25.669873,148.705905,25.170371],[148.705905,25.170371,150.0,25.0],[150.0,25.0,151.294095,25.170371],[151.294095,25.170371,152.5,25.669873],[152.5,25.669873,153.535534,26.464466],[153.535534,26.464466,154.330127,27.5],[154.330127,27.5,154.829629,28.705905],[154.829629,28.705905,155.0,30.0],[155.0,55.0,154.829629,56.294095],[154.829629,56.294095,154.330127,57.5],[154.330127,57.5,153.535534,58.535534],[153.535534,58.535534,152.5,59.330127],[152.5,59.330127,151.294095,59.829629],[151.294095,59.829629,150.0,60.0],[150.0,60.0,148.705905,59.829629],[148.705905,59.829629,147.5,59.330127],[147.5,59.330127,146.464466,58.535534],[146.464466,58.535534,145.669873,57.5],[145.669873,57.5,145.170371,56.294095],[145.170371,56.294095,145.0,55.0],[145.0,55.0,145.170371,53.705905],[145.170371,53.705905,145.669873,52.5],[145.669873,52.5,146.464466,51.464466],[146.464466,51.464466,147.5,50.669873],[147.5,50.669873,148.705905,50.170371],[148.705905,50.170371,150.0,50.0],[150.0,50.0,151.294095,50.170371],[151.294095,50.170371,152.5,50.669873],[152.5,50.669873,153.535534,51.464466],[153.535534,51.464466,154.330127,52.5],[154.330127,52.5,154.829629,53.705905],[154.829629,53.705905,155.0,55.0]]},"grid":{"max_cell_mm":[2.5,2.5]},"regions":[{"point":[68,40],"material":"graphite","role":"","label":"crucible"},{"point":[30,25],"material":"sic_powder","role":"source","label":"SiC powder"},{"point":[30,62],"material":"gas","role":"growth_cavity","label":"growth chamber"},{"point":[15,77.5],"material":"sic_crystal","role":"seed","label":"seed \u00d860"},{"point":[90,40],"material":"graphite_felt","role":"","label":"felt"},{"point":[150,-20],"material":"coil","role":"","label":"coil turn 1"},{"point":[150,5],"material":"coil","role":"","label":"coil turn 2"},{"point":[150,30],"material":"coil","role":"","label":"coil turn 3"},{"point":[150,55],"material":"coil","role":"","label":"coil turn 4"}],"coil":{"frequency_hz":16000,"max_power_W":20000,"efficiency":0.6,"shift_mm":0},"pyrometers":{"top":{"point":[1,120],"look":"down","emissivity_window":0.72,"wavelength_um":0.9,"control":true},"bottom":{"point":[1,-40],"look":"up","emissivity_window":0.72,"wavelength_um":0.9}},"boundary":{"T_ambient_K":293.15,"T_cold_K":293.15,"contact_htc":200,"view_factor_scale":1.0,"convection_htc_atm":2.0},"thermal":{"felt_k_scale":1.0,"cavity_emissivity":0.8},"process":{"offcut_deg":4.0,"condensation_coefficient":0.1,"surface_model":"stoichiometric","wall_condition":"reactive","wall_sticking":0.02,"wall_permeance_m_s":0.001,"diffusivity":"chapman_enskog"},"recipe":{"Tset":2050,"tHeat":3,"tPump":0.5,"tGrow":10,"Tset2":2050,"tGrow2":0,"tCool":8,"Pgrow":500},"ageing":{"rate_per_h":0.0},"notes":"Layout only. COMSOL's own model uses H2, a single lumped SiC species and tabulated rates; this uses Ar and the three-species model."},"source":"examples"}]</script>
+<script type="application/json" id="examples">[{"spec":{"schema":"sic_pvt.furnace.v1","name":"Generic 150 mm PVT hot zone (example)","geometry":{"axis_x_mm":0.0,"tol_mm":0.05,"drop_frame":false,"segments":[[0.0,0.0,102.0,0.0],[102.0,0.0,102.0,230.0],[102.0,230.0,0.0,230.0],[0.0,25.0,90.0,25.0],[90.0,25.0,90.0,210.0],[90.0,210.0,0.0,210.0],[0.0,110.0,90.0,110.0],[0.0,205.0,76.0,205.0],[76.0,205.0,76.0,210.0],[90.0,150.0,82.0,150.0],[82.0,150.0,78.0,203.0],[78.0,203.0,90.0,203.0],[15.0,-80.0,147.0,-80.0],[147.0,-80.0,147.0,285.0],[147.0,285.0,15.0,285.0],[15.0,285.0,15.0,230.0],[15.0,-80.0,15.0,0.0],[150.0,-80.0,156.0,-80.0],[156.0,-80.0,156.0,320.0],[156.0,320.0,150.0,320.0],[150.0,320.0,150.0,-80.0],[0.0,-95.0,200.0,-95.0],[200.0,-95.0,200.0,-80.0],[200.0,-80.0,0.0,-80.0],[205.0,-30.0,217.0,-30.0],[217.0,-30.0,217.0,0.0],[217.0,0.0,205.0,0.0],[205.0,0.0,205.0,-30.0],[205.0,12.0,217.0,12.0],[217.0,12.0,217.0,42.0],[217.0,42.0,205.0,42.0],[205.0,42.0,205.0,12.0],[205.0,54.0,217.0,54.0],[217.0,54.0,217.0,84.0],[217.0,84.0,205.0,84.0],[205.0,84.0,205.0,54.0],[205.0,96.0,217.0,96.0],[217.0,96.0,217.0,126.0],[217.0,126.0,205.0,126.0],[205.0,126.0,205.0,96.0],[205.0,138.0,217.0,138.0],[217.0,138.0,217.0,168.0],[217.0,168.0,205.0,168.0],[205.0,168.0,205.0,138.0],[205.0,180.0,217.0,180.0],[217.0,180.0,217.0,210.0],[217.0,210.0,205.0,210.0],[205.0,210.0,205.0,180.0],[205.0,222.0,217.0,222.0],[217.0,222.0,217.0,252.0],[217.0,252.0,205.0,252.0],[205.0,252.0,205.0,222.0]]},"grid":{"max_cell_mm":[3.5,4.0]},"regions":[{"point":[60,12],"material":"graphite","role":"","label":"crucible"},{"point":[45,70],"material":"sic_powder","role":"source","label":"SiC powder"},{"point":[40,160],"material":"gas","role":"growth_cavity","label":"growth cavity"},{"point":[40,207.5],"material":"sic_crystal","role":"seed","label":"seed \u00d8152"},{"point":[86,180],"material":"graphite","role":"","label":"guide ring"},{"point":[120,100],"material":"graphite_felt","role":"","label":"felt"},{"point":[153,100],"material":"quartz","role":"","label":"quartz tube"},{"point":[100,-87],"material":"cold","role":"","label":"water-cooled base"},{"point":[5,-40],"material":"gas","role":"","label":"bottom sight tube"},{"point":[211,-15],"material":"coil","role":"","label":"coil turn 1"},{"point":[211,27],"material":"coil","role":"","label":"coil turn 2"},{"point":[211,69],"material":"coil","role":"","label":"coil turn 3"},{"point":[211,111],"material":"coil","role":"","label":"coil turn 4"},{"point":[211,153],"material":"coil","role":"","label":"coil turn 5"},{"point":[211,195],"material":"coil","role":"","label":"coil turn 6"},{"point":[211,237],"material":"coil","role":"","label":"coil turn 7"}],"coil":{"frequency_hz":10000,"max_power_W":50000,"efficiency":0.6,"shift_mm":-60},"pyrometers":{"top":{"point":[1,260],"look":"down","emissivity_window":0.72,"wavelength_um":0.9,"control":true},"bottom":{"point":[1,-20],"look":"up","emissivity_window":0.72,"wavelength_um":0.9}},"boundary":{"T_ambient_K":300,"T_cold_K":300,"contact_htc":200,"view_factor_scale":1.0,"convection_htc_atm":2.0},"thermal":{"felt_k_scale":0.8,"felt_gas_fraction":1.8,"cavity_emissivity":0.8},"process":{"offcut_deg":4.0,"condensation_coefficient":0.1,"surface_model":"stoichiometric","wall_condition":"reactive","wall_sticking":0.02,"wall_permeance_m_s":0.001,"diffusivity":"chapman_enskog"},"recipe":{"Tset":2100,"tHeat":5,"tPump":0.5,"tGrow":40,"Tset2":2100,"tGrow2":0,"tCool":20,"Pgrow":667},"ageing":{"rate_per_h":0.0}},"source":"examples"},{"spec":{"schema":"sic_pvt.furnace.v1","name":"COMSOL demo layout, 60 mm seed (example)","geometry":{"axis_x_mm":0.0,"tol_mm":0.05,"drop_frame":false,"segments":[[0.0,-20.0,71.0,-20.0],[71.0,-20.0,71.0,100.0],[71.0,100.0,0.0,100.0],[0.0,0.0,65.0,0.0],[65.0,0.0,65.0,80.0],[65.0,80.0,0.0,80.0],[0.0,50.0,65.0,50.0],[0.0,75.0,30.0,75.0],[30.0,75.0,30.0,80.0],[10.0,140.0,111.0,140.0],[111.0,140.0,111.0,-60.0],[111.0,-60.0,5.0,-60.0],[5.0,-60.0,5.0,-20.0],[10.0,100.0,10.0,140.0],[155.0,-20.0,154.829629,-18.705905],[154.829629,-18.705905,154.330127,-17.5],[154.330127,-17.5,153.535534,-16.464466],[153.535534,-16.464466,152.5,-15.669873],[152.5,-15.669873,151.294095,-15.170371],[151.294095,-15.170371,150.0,-15.0],[150.0,-15.0,148.705905,-15.170371],[148.705905,-15.170371,147.5,-15.669873],[147.5,-15.669873,146.464466,-16.464466],[146.464466,-16.464466,145.669873,-17.5],[145.669873,-17.5,145.170371,-18.705905],[145.170371,-18.705905,145.0,-20.0],[145.0,-20.0,145.170371,-21.294095],[145.170371,-21.294095,145.669873,-22.5],[145.669873,-22.5,146.464466,-23.535534],[146.464466,-23.535534,147.5,-24.330127],[147.5,-24.330127,148.705905,-24.829629],[148.705905,-24.829629,150.0,-25.0],[150.0,-25.0,151.294095,-24.829629],[151.294095,-24.829629,152.5,-24.330127],[152.5,-24.330127,153.535534,-23.535534],[153.535534,-23.535534,154.330127,-22.5],[154.330127,-22.5,154.829629,-21.294095],[154.829629,-21.294095,155.0,-20.0],[155.0,5.0,154.829629,6.294095],[154.829629,6.294095,154.330127,7.5],[154.330127,7.5,153.535534,8.535534],[153.535534,8.535534,152.5,9.330127],[152.5,9.330127,151.294095,9.829629],[151.294095,9.829629,150.0,10.0],[150.0,10.0,148.705905,9.829629],[148.705905,9.829629,147.5,9.330127],[147.5,9.330127,146.464466,8.535534],[146.464466,8.535534,145.669873,7.5],[145.669873,7.5,145.170371,6.294095],[145.170371,6.294095,145.0,5.0],[145.0,5.0,145.170371,3.705905],[145.170371,3.705905,145.669873,2.5],[145.669873,2.5,146.464466,1.464466],[146.464466,1.464466,147.5,0.669873],[147.5,0.669873,148.705905,0.170371],[148.705905,0.170371,150.0,0.0],[150.0,0.0,151.294095,0.170371],[151.294095,0.170371,152.5,0.669873],[152.5,0.669873,153.535534,1.464466],[153.535534,1.464466,154.330127,2.5],[154.330127,2.5,154.829629,3.705905],[154.829629,3.705905,155.0,5.0],[155.0,30.0,154.829629,31.294095],[154.829629,31.294095,154.330127,32.5],[154.330127,32.5,153.535534,33.535534],[153.535534,33.535534,152.5,34.330127],[152.5,34.330127,151.294095,34.829629],[151.294095,34.829629,150.0,35.0],[150.0,35.0,148.705905,34.829629],[148.705905,34.829629,147.5,34.330127],[147.5,34.330127,146.464466,33.535534],[146.464466,33.535534,145.669873,32.5],[145.669873,32.5,145.170371,31.294095],[145.170371,31.294095,145.0,30.0],[145.0,30.0,145.170371,28.705905],[145.170371,28.705905,145.669873,27.5],[145.669873,27.5,146.464466,26.464466],[146.464466,26.464466,147.5,25.669873],[147.5,25.669873,148.705905,25.170371],[148.705905,25.170371,150.0,25.0],[150.0,25.0,151.294095,25.170371],[151.294095,25.170371,152.5,25.669873],[152.5,25.669873,153.535534,26.464466],[153.535534,26.464466,154.330127,27.5],[154.330127,27.5,154.829629,28.705905],[154.829629,28.705905,155.0,30.0],[155.0,55.0,154.829629,56.294095],[154.829629,56.294095,154.330127,57.5],[154.330127,57.5,153.535534,58.535534],[153.535534,58.535534,152.5,59.330127],[152.5,59.330127,151.294095,59.829629],[151.294095,59.829629,150.0,60.0],[150.0,60.0,148.705905,59.829629],[148.705905,59.829629,147.5,59.330127],[147.5,59.330127,146.464466,58.535534],[146.464466,58.535534,145.669873,57.5],[145.669873,57.5,145.170371,56.294095],[145.170371,56.294095,145.0,55.0],[145.0,55.0,145.170371,53.705905],[145.170371,53.705905,145.669873,52.5],[145.669873,52.5,146.464466,51.464466],[146.464466,51.464466,147.5,50.669873],[147.5,50.669873,148.705905,50.170371],[148.705905,50.170371,150.0,50.0],[150.0,50.0,151.294095,50.170371],[151.294095,50.170371,152.5,50.669873],[152.5,50.669873,153.535534,51.464466],[153.535534,51.464466,154.330127,52.5],[154.330127,52.5,154.829629,53.705905],[154.829629,53.705905,155.0,55.0]]},"grid":{"max_cell_mm":[2.5,2.5]},"regions":[{"point":[68,40],"material":"graphite","role":"","label":"crucible"},{"point":[30,25],"material":"sic_powder","role":"source","label":"SiC powder"},{"point":[30,62],"material":"gas","role":"growth_cavity","label":"growth chamber"},{"point":[15,77.5],"material":"sic_crystal","role":"seed","label":"seed \u00d860"},{"point":[90,40],"material":"graphite_felt","role":"","label":"felt"},{"point":[150,-20],"material":"coil","role":"","label":"coil turn 1"},{"point":[150,5],"material":"coil","role":"","label":"coil turn 2"},{"point":[150,30],"material":"coil","role":"","label":"coil turn 3"},{"point":[150,55],"material":"coil","role":"","label":"coil turn 4"}],"coil":{"frequency_hz":16000,"max_power_W":20000,"efficiency":0.6,"shift_mm":0},"pyrometers":{"top":{"point":[1,120],"look":"down","emissivity_window":0.72,"wavelength_um":0.9,"control":true},"bottom":{"point":[1,-40],"look":"up","emissivity_window":0.72,"wavelength_um":0.9}},"boundary":{"T_ambient_K":293.15,"T_cold_K":293.15,"contact_htc":200,"view_factor_scale":1.0,"convection_htc_atm":2.0},"thermal":{"felt_k_scale":1.0,"cavity_emissivity":0.8},"process":{"offcut_deg":4.0,"condensation_coefficient":0.1,"surface_model":"stoichiometric","wall_condition":"reactive","wall_sticking":0.02,"wall_permeance_m_s":0.001,"diffusivity":"chapman_enskog"},"recipe":{"Tset":2050,"tHeat":3,"tPump":0.5,"tGrow":10,"Tset2":2050,"tGrow2":0,"tCool":8,"Pgrow":500},"ageing":{"rate_per_h":0.0},"notes":"Layout only. COMSOL's own model uses H2, a single lumped SiC species and tabulated rates; this uses Ar and the three-species model."},"source":"examples"}]</script>
 <script type="text/plain" id="engine-src">// SiC Growth Studio — geometry: DXF reader, region detection, furnace spec resolution.
 // Line-for-line port of sic_pvt/reactor/{dxf,regions,spec}.py (tests/js/parity.test.mjs checks they agree).
 (function (root) {
@@ -578,6 +584,7 @@ const MATERIALS = {
   rigid_felt: { label: 'Rigid felt', kind: 'porous', rho: 180, eps: 0.8, color: '#d9c79a', sigma: () => 400 },
   sic_powder: { label: 'SiC powder (source)', kind: 'porous', rho: 1500, eps: 0.9, color: '#b9cc9a', sigma: () => 10 },
   sic_crystal: { label: 'SiC crystal (seed)', kind: 'solid', rho: 3210, eps: 0.85, color: '#4fae7e', sigma: () => 2e3 },
+  sic_poly: { label: 'Polycrystalline SiC deposit', kind: 'solid', rho: 3210, eps: 0.9, color: '#6f7b52', sigma: () => 2e3 },
   tac: { label: 'TaC', kind: 'solid', rho: 14500, eps: 0.6, color: '#c9a86a', sigma: () => 3e6 },
   quartz: { label: 'Quartz', kind: 'solid', rho: 2200, eps: 0.85, color: '#bfe2ef', sigma: () => 0 },
   coil: { label: 'Induction coil (Cu)', kind: 'coil', rho: 8960, eps: 0, color: '#d98b4a', sigma: () => 0 },
@@ -595,6 +602,7 @@ function conductivity(key, T, o) {
     }
     case 'sic_powder': { const e = o.powder_porosity, d = o.powder_grain_mm * 1e-3; return (1 - e) * kSiC(T) + e * (kAr(T) + 8 / 3 * 0.9 * SIG * T * T * T * d); }
     case 'sic_crystal': return kSiC(T);
+    case 'sic_poly': return 0.7 * kSiC(T);   // grain boundaries: ~70 % of single-crystal conductivity (assumed)
     case 'tac': return 22 + 0.008 * Math.max(0, T - 300);
     case 'quartz': return 1.4 + 1.2e-3 * Math.max(0, T - 300);
     case 'gas': return kAr(T);
@@ -603,7 +611,7 @@ function conductivity(key, T, o) {
 }
 function heatCapacity(key, T) {
   if (key === 'graphite' || key === 'porous_graphite' || key === 'graphite_felt' || key === 'rigid_felt') return cpGraph(T);
-  if (key === 'sic_powder' || key === 'sic_crystal') return cpSiC(T);
+  if (key === 'sic_powder' || key === 'sic_crystal' || key === 'sic_poly') return cpSiC(T);
   if (key === 'tac') return 190 + 0.03 * Math.max(0, T - 300);
   if (key === 'quartz') return 1050; if (key === 'gas') return 520; return 500;
 }
@@ -659,7 +667,7 @@ function localKinetics(sigV, T, L, p, polys = ['4H', '6H', '3C'], n = 21) {
 // onset σ_v for a target rate (studio regime map)
 function onsetSigma(T, L, p, target, poly = '4H') { let lo = -3, hi = 1.5; if (localKinetics(10 ** hi, T, L, p, [poly]).rates[poly] < target) return Infinity; for (let it = 0; it < 50; it++) { const m = (lo + hi) / 2; if (localKinetics(10 ** m, T, L, p, [poly]).rates[poly] >= target) hi = m; else lo = m; } return 10 ** hi; }
 
-const API = { SIG, KB, RG, MATERIALS, THERMAL_DEFAULTS, conductivity, heatCapacity, peq, MOLAR, CATOMS, diffAr, KIN_DEFAULTS, kinParams, localKinetics, nucRate, onsetSigma, beta, xsAt };
+const API = { SIG, KB, RG, MATERIALS, kSiC, kAr, kGraph, THERMAL_DEFAULTS, conductivity, heatCapacity, peq, MOLAR, CATOMS, diffAr, KIN_DEFAULTS, kinParams, localKinetics, nucRate, onsetSigma, beta, xsAt };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCPhys = API;
 })(typeof self !== 'undefined' ? self : this);
 
@@ -752,6 +760,240 @@ const API = { halton, enclosureFaces, viewFactors, buildEnclosure };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCRad = API;
 })(typeof self !== 'undefined' ? self : this);
 
+// SiC Growth Studio: wafer-resolved 2D-nucleation risk. Line-for-line port of sic_pvt/reactor/nucleation_map.py
+// (local vicinal angle, Brice-type lagging facet, spiral-spaced facet terraces, (r, φ) polytype hazard,
+// facet nucleation margin, Yang-type seed-edge guardrail).
+(function (root) {
+'use strict';
+const isNode = typeof module !== 'undefined' && module.exports;
+const PH = isNode ? require('./physics.js') : root.SiCPhys;
+const BL = 1.0053e-9 / 4, KB = 1.380649e-23, VSIC = 40.0962e-3 / 3210.0 / 6.02214076e23;
+const EDGE_J0 = 1e30, EDGE_ONSET_S = 1.43, EDGE_ONSET_T = 2700.0, EDGE_ONSET_J = 1 / 3600;
+const EDGE_FG3 = (() => { const kT = KB * EDGE_ONSET_T, n = Math.log(EDGE_J0 / EDGE_ONSET_J); return n * 3 * kT ** 3 * Math.log(EDGE_ONSET_S) ** 2 / (16 * Math.PI * VSIC ** 2); })();
+const omega = p => p.a * p.a * Math.sqrt(3) / 2;
+
+function edgeRate(S, T) {
+  if (!(S > 1)) return 0;
+  const kT = KB * T, lnS = Math.log(Math.max(S, 1 + 1e-12)), dg = 16 * Math.PI * EDGE_FG3 * VSIC ** 2 / (3 * kT * kT * lnS * lnS);
+  return EDGE_J0 * Math.exp(-Math.min(dg / kT, 700));
+}
+const phiGrid = n => Array.from({ length: n }, (_, k) => (k + 0.5) * 2 * Math.PI / n);
+// numpy.gradient(h, r): second order inside (non-uniform), first order at the ends
+function frontSlope(rIn, hIn) {
+  // faces can share a radius (stepped front): average them first, like np.unique + bincount in Python
+  const m = new Map(); rIn.forEach((v, i) => { const e = m.get(v) || [0, 0]; e[0] += hIn[i]; e[1]++; m.set(v, e); });
+  const r = [...m.keys()].sort((a, b) => a - b), h = r.map(v => m.get(v)[0] / m.get(v)[1]);
+  const gu = slopeUnique(r, h), at = new Map(r.map((v, i) => [v, gu[i]]));
+  return rIn.map(v => at.get(v));
+}
+function slopeUnique(r, h) {
+  const n = r.length, g = new Array(n).fill(0); if (n < 2) return g;
+  g[0] = (h[1] - h[0]) / (r[1] - r[0]); g[n - 1] = (h[n - 1] - h[n - 2]) / (r[n - 1] - r[n - 2]);
+  for (let i = 1; i < n - 1; i++) { const hs = r[i] - r[i - 1], hd = r[i + 1] - r[i]; g[i] = (hs * hs * h[i + 1] + (hd * hd - hs * hs) * h[i] - hd * hd * h[i - 1]) / (hs * hd * (hd + hs)); }
+  return g;
+}
+function spiralSpacing(sig, T, p) { const dmu = KB * T * Math.log1p(Math.max(sig, -0.999999)); return dmu > 0 ? 19 * PH.beta(p, T) * omega(p) / dmu : Infinity; }
+const sigma1 = (T, p) => 19 * PH.beta(p, T) * omega(p) / (2 * PH.xsAt(p, T) * KB * T);
+function facetSigma(sig, T, p) { const s = Math.max(sig, 0), s1 = sigma1(T, p); return s < s1 ? Math.sqrt(s * s1) : s; }
+
+function terraceMap(r, h, sigIn, T, offcut, p, nPhi = 36, tsd = 1e3, Rseed = null, gT = 2, dsdT = 0.01) {
+  const n = r.length, sig = sigIn.map(v => Math.max(v, 0)), s = frontSlope(r, h), t0 = Math.tan(offcut * Math.PI / 180), ph = phiGrid(nPhi);
+  const tl = [], hc = []; let hmax = -Infinity, hmin = Infinity;
+  for (let i = 0; i < n; i++) { const a = [], b = []; for (let k = 0; k < nPhi; k++) { const c = Math.cos(ph[k]), sn = Math.sin(ph[k]); a.push(Math.sqrt((t0 - s[i] * c) ** 2 + (s[i] * sn) ** 2)); const v = h[i] - t0 * r[i] * c; b.push(v); hmax = Math.max(hmax, v); hmin = Math.min(hmin, v); } tl.push(a); hc.push(b); }
+  const sf = sig.map((v, i) => facetSigma(v, T[i], p));
+  const dsf = n && sig[0] > 1e-4 ? sf[0] - sig[0] : 0;
+  const delta = dsf > 0 ? dsf / Math.max(dsdT * Math.max(gT, 1e-3), 1e-9) : 0;
+  const facet = hc.map(row => row.map(v => delta > 0 && hmax - hmin > 0 && v >= hmax - delta));
+  const R = Rseed != null ? Rseed : (n > 1 ? r[n - 1] + 0.5 * (r[n - 1] - r[n - 2]) : 1);
+  const edges = [0]; for (let i = 1; i < n; i++) edges.push(0.5 * (r[i] + r[i - 1])); edges.push(R);
+  const dA = []; for (let i = 0; i < n; i++) { const v = Math.PI * ((edges[i + 1] * 1e-3) ** 2 - (edges[i] * 1e-3) ** 2) / nPhi; dA.push(new Array(nPhi).fill(v)); }
+  let aF = 0; for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) aF += dA[i][k];
+  const nT = aF * tsd * 1e4, L = [], sigMap = [];
+  for (let i = 0; i < n; i++) { const lam = spiralSpacing(sf[i], T[i], p), Lr = [], sr = [];
+    for (let k = 0; k < nPhi; k++) { const Lv = tl[i][k] > 0 ? BL / tl[i][k] : Infinity; let v = facet[i][k] ? lam : Lv; if (nT > 0 && nT < 1 && facet[i][k]) v = Math.sqrt(aF / Math.PI); Lr.push(Math.min(v, 1e-3)); sr.push(facet[i][k] ? sf[i] : sig[i]); }
+    L.push(Lr); sigMap.push(sr); }
+  let cx = NaN, cy = NaN;
+  if (aF > 0) { let sx = 0, sy = 0, sw = 0; for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) { sx += r[i] * Math.cos(ph[k]) * dA[i][k]; sy += r[i] * Math.sin(ph[k]) * dA[i][k]; sw += dA[i][k]; } cx = sx / sw; cy = sy / sw; }
+  let smax = 0; for (const v of s) smax = Math.max(smax, Math.abs(v));
+  const stats = { facet_area_mm2: aF * 1e6, facet_diameter_mm: 2 * Math.sqrt(aF / Math.PI) * 1e3, facet_center_mm: [cx, cy], facet_tsd_count: nT, facet_lag_mm: delta,
+    sigma_facet: n ? sf[0] : 0, grad_T_K_mm: gT, max_front_slope_deg: n ? Math.atan(smax) * 180 / Math.PI : 0 };
+  return { L, tl, facet, dA, sigMap, stats };
+}
+
+function createNucleationMap(p, offcut, polys = ['4H', '6H', '3C'], nPhi = 36, tsd = 1e3, edgeWindow = 10) {
+  const M = { H: null, Hf: Object.fromEntries(polys.map(a => [a, 0])), Hs: {}, r: null, dA: null, seen: null, hist: [], marginMax: {},
+    edge: { S_max: 1, T_at_S_max: null, where: null, expected_edge_nuclei: 0, hours_above_onset: 0 } };
+  M.step = function (t, dt, stage, r, h, sigIn, T, Rseed, walls, frontEdge, gT = 2, dsdT = 0.01) {
+    const sig = sigIn.map(v => Math.max(v, 0)), tm = terraceMap(r, h, sig, T, offcut, p, nPhi, tsd, Rseed, gT, dsdT), { L, facet, dA, sigMap, stats } = tm, n = r.length;
+    if (!M.H || M.H[polys[0]].length !== n) { M.H = Object.fromEntries(polys.map(a => [a, Array.from({ length: n }, () => new Array(nPhi).fill(0))])); M.seen = Array.from({ length: n }, () => new Array(nPhi).fill(false)); }
+    const nucl = Object.fromEntries(polys.map(a => [a, 0])); let sFac = 0, Lmin = Infinity, Lmax = -Infinity, Lc = 0;
+    for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) {
+      const lk = PH.localKinetics(sigMap[i][k], T[i], L[i][k], p, polys);
+      for (const a of polys) { const inc = lk.rates[a] * dt; M.H[a][i][k] += inc; nucl[a] += inc * dA[i][k]; if (facet[i][k]) M.Hf[a] += inc * dA[i][k]; }
+      if (facet[i][k]) { sFac = Math.max(sFac, lk.smax); M.seen[i][k] = true; }
+      Lmin = Math.min(Lmin, L[i][k]); Lmax = Math.max(Lmax, L[i][k]); if (i === 0) Lc += L[i][k] / nPhi;
+    }
+    M.Hs[stage] = (M.Hs[stage] || 0) + polys.reduce((s, a) => s + nucl[a], 0);
+    M.r = r; M.dA = dA;
+    Object.assign(stats, { t_h: t, L_center_nm: Lc * 1e9, L_min_nm: Lmin * 1e9, L_max_nm: Lmax * 1e9, sigma_s_max_facet: sFac });
+    const margin = {};
+    if (stats.facet_area_mm2 > 0 && stats.sigma_facet > 0) {
+      let fi = -1, fk = -1; for (let i = 0; i < n && fi < 0; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) { fi = i; fk = k; break; }
+      const target = 1 / Math.max(stats.facet_area_mm2 * 1e-6, 1e-8) / 3600;
+      for (const a of polys) { const so = PH.onsetSigma(T[fi], L[fi][fk], p, target, a); margin[a] = isFinite(so) && so > 0 ? stats.sigma_facet / so : 0; M.marginMax[a] = Math.max(M.marginMax[a] || 0, margin[a]); }
+    }
+    stats.nucleation_margin = margin;
+    M.hist.push(stats);
+    const edgeNow = walls && walls.length ? M.edgeStep(walls, frontEdge, dt) : null;
+    return { stats, edgeNow, L, facet, sigMap };
+  };
+  M.edgeStep = function (walls, [re, ze], dt) {
+    const near = walls.filter(w => Math.hypot(w.r_mm - re, w.z_mm - ze) <= edgeWindow); if (!near.length) return null;
+    let k = 0, Jk = 0; for (let q = 0; q < near.length; q++) { const S = 1 + near[q].sigma, J = edgeRate(S, near[q].T_K); M.edge.expected_edge_nuclei += J * near[q].area_m2 * dt; if (S > 1 + near[k].sigma) k = q; }
+    const Sk = 1 + near[k].sigma; Jk = edgeRate(Sk, near[k].T_K);
+    if (Sk > M.edge.S_max) Object.assign(M.edge, { S_max: Sk, T_at_S_max: near[k].T_K, where: [near[k].r_mm, near[k].z_mm] });
+    if (Sk >= EDGE_ONSET_S) M.edge.hours_above_onset += dt / 3600;
+    return { S_max: Sk, T_K: near[k].T_K, r_mm: near[k].r_mm, z_mm: near[k].z_mm, J_m2_s: Jk };
+  };
+  M.result = function () {
+    if (!M.H) return { r_mm: [], phi_deg: [], hazard_per_m2: {}, expected_nuclei: {}, facet_nuclei: {}, by_stage: {}, margin_max: {}, facet_mask: [], facet_history: [], edge: M.edge };
+    const exp = {}; for (const a of polys) { let s = 0; for (let i = 0; i < M.r.length; i++) for (let k = 0; k < nPhi; k++) s += M.H[a][i][k] * M.dA[i][k]; exp[a] = s; }
+    return { r_mm: M.r, phi_deg: phiGrid(nPhi).map(v => v * 180 / Math.PI), hazard_per_m2: M.H, expected_nuclei: exp, facet_nuclei: Object.assign({}, M.Hf), by_stage: Object.assign({}, M.Hs),
+      margin_max: Object.assign({}, M.marginMax), facet_mask: M.seen.map(row => row.map(v => +v)), facet_history: M.hist, edge: M.edge, edge_onset_S: EDGE_ONSET_S, edge_gamma_eff_J_m2: Math.cbrt(EDGE_FG3) };
+  };
+  return M;
+}
+const API = { BL, EDGE_ONSET_S, edgeRate, frontSlope, phiGrid, spiralSpacing, sigma1, facetSigma, terraceMap, createNucleationMap };
+if (isNode) module.exports = API; else root.SiCNucl = API;
+})(typeof self !== 'undefined' ? self : this);
+
+// SiC Growth Studio — reacting source bed (graphitization / recrystallization), porous graphite plate and
+// parasitic polycrystal deposits. Ports of reactor/source_bed.py and reactor/poly_deposit.py (same order of operations).
+(function (root) {
+'use strict';
+const isNode = typeof module !== 'undefined' && module.exports;
+const NU = isNode ? require('./nucleation.js') : root.SiCNucl;
+const M_SIC = 40.0962e-3, RHO_SIC = 3210, M_C = 12.011e-3, RHO_GRAPHITE = 1850, SIG = 5.670374419e-8;
+const BED_DEFAULTS = { source_grain_mm: 1.0, source_area_factor: 0.8, source_sticking: 0.012, source_porosity: 0.65, residue_density: 550, residue_k: 3.0, plate_pore_mm: 0.05, pore_close: 0.35 };
+function bedParams(proc) { const p = Object.assign({}, BED_DEFAULTS); for (const k of Object.keys(BED_DEFAULTS)) if (proc && proc[k] !== undefined) p[k] = +proc[k]; return p; }
+
+// Chen's porous graphite plate: cavity gas cells in [z_source_top + gap, + thickness] become porous graphite, role 'plate'
+function addPorousPlate(spec, c, cs) {
+  const pp = (spec.process || {}).porous_plate; if (!pp) return false;
+  const NR = c.NR; let jtop = -1, anyCav = false;
+  for (let k = 0; k < c.N; k++) { if (cs.role[k] === 'source' && c.active[k]) jtop = Math.max(jtop, (k / NR) | 0); if (cs.role[k] === 'growth_cavity' && c.gas[k]) anyCav = true; }
+  if (jtop < 0 || !anyCav) return false;
+  const z0 = c.zf[jtop + 1] + (pp.gap_mm ?? 10) * 1e-3, z1 = z0 + (pp.thickness_mm ?? 3) * 1e-3; let any = false;
+  for (let k = 0; k < c.N; k++) { const j = (k / NR) | 0; if (c.zc[j] > z0 && c.zc[j] < z1 && cs.role[k] === 'growth_cavity' && c.gas[k]) { cs.material[k] = 'porous_graphite'; cs.role[k] = 'plate'; any = true; } }
+  return any;
+}
+
+function createBed(F) {
+  const c = F.case, cs = F.cs, N = c.N, proc = F.spec.process || {}, p = bedParams(proc);
+  const src = new Uint8Array(N), plate = new Uint8Array(N), mask = new Uint8Array(N), V = new Float64Array(N), rhoRes = new Float64Array(N), rg = new Float64Array(N);
+  const e0 = p.source_porosity, ep = ((proc.porous_plate || {}).porosity ?? 0.4);
+  const NSiC = new Float64Array(N), NC = new Float64Array(N), NSi = new Float64Array(N);
+  for (let k = 0; k < N; k++) {
+    src[k] = cs.role[k] === 'source' && c.active[k] ? 1 : 0; plate[k] = cs.role[k] === 'plate' && c.active[k] ? 1 : 0; mask[k] = src[k] | plate[k];
+    V[k] = mask[k] ? c.vol[k] : 0; rhoRes[k] = plate[k] ? RHO_GRAPHITE : p.residue_density; rg[k] = (plate[k] ? 0.5 * p.plate_pore_mm : 0.5 * p.source_grain_mm) * 1e-3;
+    NSiC[k] = src[k] ? (1 - e0) * V[k] * RHO_SIC / M_SIC : 0; NC[k] = plate[k] ? (1 - ep) * V[k] * RHO_GRAPHITE / M_C : 0;
+  }
+  const B = { p, src, plate, mask, V, rhoRes, rg, NSiC, NC, NSi, NSiC0: Float64Array.from(NSiC), NC0: Float64Array.from(NC), recryst: 0, sublimed: 0 };
+  B.fractions = function () {
+    const fs = new Float64Array(N), fr = new Float64Array(N), e = new Float64Array(N);
+    for (let k = 0; k < N; k++) { if (!mask[k]) { e[k] = 1; continue; } fs[k] = NSiC[k] * M_SIC / RHO_SIC / V[k]; fr[k] = NC[k] * M_C / rhoRes[k] / V[k]; e[k] = Math.min(0.98, Math.max(0.02, 1 - fs[k] - fr[k])); }
+    return [fs, fr, e];
+  };
+  B.exchangeArea = function () {
+    const [fs, fr, e] = B.fractions(), as = new Float64Array(N), ad = new Float64Array(N), den = Math.max(e0 - p.pore_close, 1e-6);
+    for (let k = 0; k < N; k++) { const kk = p.source_area_factor * 3 / rg[k], op = Math.min(1, Math.max(0, (e[k] - p.pore_close) / den)); as[k] = kk * fs[k] * op; ad[k] = kk * (fs[k] + fr[k]) * op; }
+    return [as, ad];
+  };
+  B.hasCarbon = k => mask[k] && NC[k] > 1e-9 * Math.max(B.NSiC0[k], B.NC0[k]) + 1e-30;
+  B.graphitized = function () { const [fs, fr] = B.fractions(), g = new Float64Array(N); for (let k = 0; k < N; k++) { const t = fs[k] + fr[k]; g[k] = mask[k] && t > 0 ? fr[k] / Math.max(t, 1e-30) : 0; } return g; };
+  B.conductivity = function (k, T, kSiC, kAr, kGr, fr3) {   // mixture conductivity of one bed cell
+    const [fs, fr, e] = fr3, rad = 8 / 3 * 0.9 * SIG * T * T * T * 2 * rg[k], kRes = plate[k] ? 0.45 * kGr / 0.6 : p.residue_k;
+    return fs[k] * kSiC + fr[k] * kRes + e[k] * (kAr + rad);
+  };
+  B.update = function (siOut, cOut, dt) {
+    if (dt <= 0) return;
+    for (let k = 0; k < N; k++) {
+      const siT = NSiC[k] + NSi[k], cT = NSiC[k] + NC[k], dsi = -siOut[k] * dt, dc = -cOut[k] * dt; let f = 1;
+      if (dsi < 0 && siT + dsi < 0) f = Math.min(f, siT / Math.max(-dsi, 1e-300));
+      if (dc < 0 && cT + dc < 0) f = Math.min(f, cT / Math.max(-dc, 1e-300));
+      const siN = Math.max(siT + f * dsi, 0), cN = Math.max(cT + f * dc, 0), sN = Math.min(siN, cN);
+      if (src[k]) { const dS = sN - NSiC[k]; if (dS < 0) B.sublimed -= dS; else B.recryst += dS; }
+      if (mask[k]) { NSiC[k] = sN; NC[k] = cN - sN; NSi[k] = siN - sN; } else { NSiC[k] = 0; NC[k] = 0; NSi[k] = 0; }
+    }
+  };
+  B.stats = function () {
+    let m0 = 0, ms = 0, mc = 0, Vs = 0, gv = 0, g50 = 0, emin = Infinity, csmax = -Infinity, sil = 0; const g = B.graphitized(), [fs, , e] = B.fractions();
+    for (let k = 0; k < N; k++) { if (!src[k]) continue; m0 += B.NSiC0[k]; ms += NSiC[k]; mc += NC[k]; Vs += V[k]; gv += g[k] * V[k]; if (g[k] > 0.5) g50 += V[k]; emin = Math.min(emin, e[k]); sil += NSi[k];
+      const siT = NSiC[k] + NSi[k]; if (siT > 0.01 * B.NSiC0[k]) csmax = Math.max(csmax, (NSiC[k] + NC[k]) / Math.max(siT, 1e-30)); }
+    m0 *= M_SIC; ms *= M_SIC; mc *= M_C;
+    const out = { source_SiC_left_frac: m0 > 0 ? ms / m0 : 0, source_graphitized_frac: gv / Math.max(Vs, 1e-30), source_graphitized_vol_frac_gt50: g50 / Math.max(Vs, 1e-30),
+      source_carbon_g: mc * 1e3, source_SiC_g: ms * 1e3, source_utilization: m0 > 0 ? (B.sublimed - B.recryst) * M_SIC / m0 : 0, source_recryst_g: B.recryst * M_SIC * 1e3,
+      source_porosity_min: Number.isFinite(emin) ? emin : 0, source_C_Si_max: Number.isFinite(csmax) ? csmax : 1, source_Si_liquid_g: sil * 28.0855e-3 * 1e3 };
+    let Vp = 0, sp = 0, epv = 0; for (let k = 0; k < N; k++) if (plate[k]) { Vp += V[k]; sp += fs[k] * V[k]; epv += e[k] * V[k]; }
+    if (Vp > 0) { out.plate_SiC_frac = sp / Vp; out.plate_porosity = epv / Vp; }
+    return out;
+  };
+  B.snapshot = function () {
+    const [, , e] = B.fractions(), g = B.graphitized(), NR = c.NR, out = { j: [], i: [], graphitized: [], porosity: [], dSiC: [], C_Si: [], plate: [] }, r4 = v => Math.round(v * 1e4) / 1e4;
+    for (let k = 0; k < N; k++) { if (!mask[k]) continue; const siT = NSiC[k] + NSi[k];
+      out.j.push((k / NR) | 0); out.i.push(k % NR); out.graphitized.push(r4(g[k])); out.porosity.push(r4(e[k]));
+      out.dSiC.push(r4(src[k] && B.NSiC0[k] > 0 ? NSiC[k] / Math.max(B.NSiC0[k], 1e-30) - 1 : 0)); out.C_Si.push(Math.round(Math.min(siT > 1e-30 ? (NSiC[k] + NC[k]) / siT : 0, 99) * 1e3) / 1e3); out.plate.push(plate[k]); }
+    return out;
+  };
+  return B;
+}
+
+// parasitic polycrystal: siliconization dose → passivation, nucleation gate, stoichiometric growth, cell filling
+function createPoly(F, edgeWindow = 10) {
+  const c = F.case, cs = F.cs, NR = c.NR, d0 = ((F.spec.process || {}).wall_passivation_um ?? 30) * 1e-6;
+  F._polyNucleated = new Set(); F._polyActive = new Set(); F._wallDose = new Map();
+  const P = { H: new Map(), h: new Map(), gasOf: new Map(), vol: 0, cells: [], first: null, zoneH: { seed_edge: 0, walls: 0 }, zoneA: { seed_edge: 0, walls: 0 } };
+  const zone = (r, z, fe) => Math.hypot(r - fe[0], z - fe[1]) <= edgeWindow ? 'seed_edge' : 'walls';
+  P.step = function (tr, dt, tH, fe) {
+    const nuc = F._polyNucleated, act = F._polyActive, dose = F._wallDose;
+    for (const w of tr.walls) {
+      if (w.J_Si > 0) dose.set(w.key, (dose.get(w.key) || 0) + w.J_Si * dt);
+      if (nuc.has(w.key)) { if (w.sigma > 0) act.add(w.key); continue; }   // bare again after etching: regrows once supersaturated
+      if (!w.cavity) continue;
+      const k = w.key; P.H.set(k, (P.H.get(k) || 0) + NU.edgeRate(1 + w.sigma, w.T_K) * dt);
+      const sil = (dose.get(k) || 0) * M_SIC / RHO_SIC >= d0;
+      if (P.H.get(k) * w.area_m2 >= 1 || (sil && w.sigma > 0)) { nuc.add(k); act.add(k); if (P.first === null) P.first = tH; }
+    }
+    let changed = false; const zv = { seed_edge: 0, walls: 0 }, za = { seed_edge: 0, walls: 0 }, cellV = new Map(); let live = 0;
+    for (const p of tr.poly) {   // deposit volume growing into each gas cell (all its faces)
+      const k = p.key, gk = p.gas[0] * NR + p.gas[1]; let hn;
+      if (nuc.has(k)) { hn = Math.max(0, (P.h.get(k) || 0) + p.rate_m_s * dt); if (hn <= 0 && p.rate_m_s <= 0) act.delete(k); }   // film on graphite
+      else { const size = +k.split(',')[2] <= 1 ? c.dr[p.gas[1]] : c.dz[p.gas[0]]; hn = Math.max(-size, (P.h.get(k) || 0) + p.rate_m_s * dt); }   // face of a filled cell
+      const v = hn * p.area_m2;
+      P.h.set(k, hn); P.gasOf.set(k, gk); cellV.set(gk, (cellV.get(gk) || 0) + v); live += v;
+      const zn = zone(p.r_mm, p.z_mm, fe); zv[zn] += v; za[zn] += p.area_m2;
+    }
+    for (const [gk, v] of cellV) {   // a gas cell fills once its deposits reach its volume
+      if (v >= c.vol[gk] && cs.role[gk] === 'growth_cavity' && c.gas[gk]) { cs.material[gk] = 'sic_poly'; cs.role[gk] = 'poly'; live -= v;
+        for (const [kk, gg] of [...P.gasOf]) if (gg === gk) { P.h.delete(kk); P.gasOf.delete(kk); }
+        P.cells.push([(gk / NR) | 0, gk % NR, Math.round(tH * 1e3) / 1e3]); changed = true; }
+    }
+    let filled = 0; for (const [j, i] of P.cells) { zv[zone(c.rc[i] * 1e3, c.zc[j] * 1e3, fe)] += c.vol[j * NR + i]; filled += c.vol[j * NR + i]; }
+    P.vol = filled + live;
+    for (const zn of Object.keys(zv)) { P.zoneH[zn] = za[zn] > 0 ? zv[zn] / za[zn] : 0; P.zoneA[zn] = za[zn]; }
+    if (changed) F.geometryChanged();
+    return changed;
+  };
+  P.stats = () => ({ poly_mass_g: P.vol * RHO_SIC * 1e3, poly_cells: P.cells.length, poly_faces_nucleated: F._polyNucleated.size, poly_first_nucleation_h: P.first,
+    poly_seed_edge_mm: P.zoneH.seed_edge * 1e3, poly_walls_mm: P.zoneH.walls * 1e3, poly_seed_edge_area_cm2: P.zoneA.seed_edge * 1e4, poly_walls_area_cm2: P.zoneA.walls * 1e4 });
+  P.snapshot = function () { const faces = []; for (const [k, h] of P.h) { if (h <= 0) continue; const [a, b, d] = k.split(',').map(Number); faces.push([a, b, d, Math.round(h * 1e7) / 1e4]); } return { faces, cells: P.cells.map(([j, i]) => [j, i]) }; };
+  return P;
+}
+
+const API = { BED_DEFAULTS, bedParams, addPorousPlate, createBed, createPoly, M_SIC, RHO_SIC };
+if (isNode) module.exports = API; else root.SiCBed = API;
+})(typeof self !== 'undefined' ? self : this);
+
 // SiC Growth Studio — induction heating + transient furnace heat transfer on any resolved furnace.
 // Port of sic_pvt/reactor/{induction,thermal}.py. Linear algebra: banded complex LDLᵀ (induction) and
 // PCG with a lagged banded-Cholesky preconditioner (heat), both on the structured r–z grid.
@@ -760,6 +1002,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 const PH = (typeof module !== 'undefined' && module.exports) ? require('./physics.js') : root.SiCPhys;
 const GE = (typeof module !== 'undefined' && module.exports) ? require('./geometry.js') : root.SiCGeom;
 const RA = (typeof module !== 'undefined' && module.exports) ? require('./radiation.js') : root.SiCRad;
+const BD = (typeof module !== 'undefined' && module.exports) ? require('./bed.js') : root.SiCBed;
 const { SIG, MATERIALS } = PH;
 const MU0 = 4e-7 * Math.PI;
 
@@ -962,6 +1205,7 @@ function pyrometers(c) {
 // ------------------------------------------------------------------ furnace
 function createFurnace(spec, cs) {
   const c = createCase(spec, cs), N = c.N, NR = c.NR, W = NR;
+  if (BD.addPorousPlate(spec, c, cs)) c.refresh();   // Chen 2026 porous graphite plate over the source
   const coil = spec.coil || {}, b = spec.boundary || {}, ag = spec.ageing || {}, ctl = spec.control || {};
   const F = { spec, cs, case: c, opt: Object.assign({}, PH.THERMAL_DEFAULTS, spec.thermal || {}), freq: coil.frequency_hz ?? 1e4, Pmax: coil.max_power_W ?? 49500, eff: coil.efficiency ?? 0.58, shift: coil.shift_mm ?? 0,
     Tamb: b.T_ambient_K ?? 300, Tcold: b.T_cold_K ?? 300, hContact: b.contact_htc ?? 500, hConvAtm: b.convection_htc_atm ?? 2, degRate: ag.rate_per_h ?? 0.07, degMax: ag.max ?? 1 };
@@ -987,6 +1231,13 @@ function createFurnace(spec, cs) {
       if (m === 'graphite_felt' || m === 'rigid_felt') { kr[k] *= o.felt_anisotropy_r; kz[k] *= o.felt_anisotropy_z; }
       if (c.gas[k] && !c.s2sCav[k]) { const rad = 4 * SIG * t * t * t * fe; kr[k] += rad * c.Lr[k]; kz[k] += rad * c.Lz[k]; }
       C[k] = MATERIALS[m].rho * PH.heatCapacity(m, t) * c.vol[k];
+    }
+    const bed = F.bed;   // reacting source / plate: conductivity and density from the current composition
+    if (bed && bed.mask.length === N) {
+      const fr3 = bed.fractions();
+      for (let k = 0; k < N; k++) { if (!bed.mask[k] || !c.active[k]) continue; const t = T[k], kb = bed.conductivity(k, t, PH.kSiC(t), PH.kAr(t), PH.kGraph(t), fr3);
+        kr[k] = kb; kz[k] = kb; if (cs.material[k] === 'graphite_felt' || cs.material[k] === 'rigid_felt') { kr[k] *= F.opt.felt_anisotropy_r; kz[k] *= F.opt.felt_anisotropy_z; }
+        C[k] = (fr3[0][k] * 3210 + fr3[1][k] * bed.rhoRes[k]) * PH.heatCapacity(cs.material[k], t) * c.vol[k]; }
     }
   }
   function assemble(dt) {
@@ -1096,106 +1347,6 @@ const API = { RECIPE_DEFAULTS, recipeAt, recipeDuration, recipeGrowthStart, outp
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCFurnace = API;
 })(typeof self !== 'undefined' ? self : this);
 
-// SiC Growth Studio: wafer-resolved 2D-nucleation risk. Line-for-line port of sic_pvt/reactor/nucleation_map.py
-// (local vicinal angle, Brice-type lagging facet, spiral-spaced facet terraces, (r, φ) polytype hazard,
-// facet nucleation margin, Yang-type seed-edge guardrail).
-(function (root) {
-'use strict';
-const isNode = typeof module !== 'undefined' && module.exports;
-const PH = isNode ? require('./physics.js') : root.SiCPhys;
-const BL = 1.0053e-9 / 4, KB = 1.380649e-23, VSIC = 40.0962e-3 / 3210.0 / 6.02214076e23;
-const EDGE_J0 = 1e30, EDGE_ONSET_S = 1.43, EDGE_ONSET_T = 2700.0, EDGE_ONSET_J = 1 / 3600;
-const EDGE_FG3 = (() => { const kT = KB * EDGE_ONSET_T, n = Math.log(EDGE_J0 / EDGE_ONSET_J); return n * 3 * kT ** 3 * Math.log(EDGE_ONSET_S) ** 2 / (16 * Math.PI * VSIC ** 2); })();
-const omega = p => p.a * p.a * Math.sqrt(3) / 2;
-
-function edgeRate(S, T) {
-  if (!(S > 1)) return 0;
-  const kT = KB * T, lnS = Math.log(Math.max(S, 1 + 1e-12)), dg = 16 * Math.PI * EDGE_FG3 * VSIC ** 2 / (3 * kT * kT * lnS * lnS);
-  return EDGE_J0 * Math.exp(-Math.min(dg / kT, 700));
-}
-const phiGrid = n => Array.from({ length: n }, (_, k) => (k + 0.5) * 2 * Math.PI / n);
-// numpy.gradient(h, r): second order inside (non-uniform), first order at the ends
-function frontSlope(r, h) {
-  const n = r.length, g = new Array(n).fill(0); if (n < 2) return g;
-  g[0] = (h[1] - h[0]) / (r[1] - r[0]); g[n - 1] = (h[n - 1] - h[n - 2]) / (r[n - 1] - r[n - 2]);
-  for (let i = 1; i < n - 1; i++) { const hs = r[i] - r[i - 1], hd = r[i + 1] - r[i]; g[i] = (hs * hs * h[i + 1] + (hd * hd - hs * hs) * h[i] - hd * hd * h[i - 1]) / (hs * hd * (hd + hs)); }
-  return g;
-}
-function spiralSpacing(sig, T, p) { const dmu = KB * T * Math.log1p(Math.max(sig, -0.999999)); return dmu > 0 ? 19 * PH.beta(p, T) * omega(p) / dmu : Infinity; }
-const sigma1 = (T, p) => 19 * PH.beta(p, T) * omega(p) / (2 * PH.xsAt(p, T) * KB * T);
-function facetSigma(sig, T, p) { const s = Math.max(sig, 0), s1 = sigma1(T, p); return s < s1 ? Math.sqrt(s * s1) : s; }
-
-function terraceMap(r, h, sigIn, T, offcut, p, nPhi = 36, tsd = 1e3, Rseed = null, gT = 2, dsdT = 0.01) {
-  const n = r.length, sig = sigIn.map(v => Math.max(v, 0)), s = frontSlope(r, h), t0 = Math.tan(offcut * Math.PI / 180), ph = phiGrid(nPhi);
-  const tl = [], hc = []; let hmax = -Infinity, hmin = Infinity;
-  for (let i = 0; i < n; i++) { const a = [], b = []; for (let k = 0; k < nPhi; k++) { const c = Math.cos(ph[k]), sn = Math.sin(ph[k]); a.push(Math.sqrt((t0 - s[i] * c) ** 2 + (s[i] * sn) ** 2)); const v = h[i] - t0 * r[i] * c; b.push(v); hmax = Math.max(hmax, v); hmin = Math.min(hmin, v); } tl.push(a); hc.push(b); }
-  const sf = sig.map((v, i) => facetSigma(v, T[i], p));
-  const dsf = n && sig[0] > 1e-4 ? sf[0] - sig[0] : 0;
-  const delta = dsf > 0 ? dsf / Math.max(dsdT * Math.max(gT, 1e-3), 1e-9) : 0;
-  const facet = hc.map(row => row.map(v => delta > 0 && hmax - hmin > 0 && v >= hmax - delta));
-  const R = Rseed != null ? Rseed : (n > 1 ? r[n - 1] + 0.5 * (r[n - 1] - r[n - 2]) : 1);
-  const edges = [0]; for (let i = 1; i < n; i++) edges.push(0.5 * (r[i] + r[i - 1])); edges.push(R);
-  const dA = []; for (let i = 0; i < n; i++) { const v = Math.PI * ((edges[i + 1] * 1e-3) ** 2 - (edges[i] * 1e-3) ** 2) / nPhi; dA.push(new Array(nPhi).fill(v)); }
-  let aF = 0; for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) aF += dA[i][k];
-  const nT = aF * tsd * 1e4, L = [], sigMap = [];
-  for (let i = 0; i < n; i++) { const lam = spiralSpacing(sf[i], T[i], p), Lr = [], sr = [];
-    for (let k = 0; k < nPhi; k++) { const Lv = tl[i][k] > 0 ? BL / tl[i][k] : Infinity; let v = facet[i][k] ? lam : Lv; if (nT > 0 && nT < 1 && facet[i][k]) v = Math.sqrt(aF / Math.PI); Lr.push(Math.min(v, 1e-3)); sr.push(facet[i][k] ? sf[i] : sig[i]); }
-    L.push(Lr); sigMap.push(sr); }
-  let cx = NaN, cy = NaN;
-  if (aF > 0) { let sx = 0, sy = 0, sw = 0; for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) { sx += r[i] * Math.cos(ph[k]) * dA[i][k]; sy += r[i] * Math.sin(ph[k]) * dA[i][k]; sw += dA[i][k]; } cx = sx / sw; cy = sy / sw; }
-  let smax = 0; for (const v of s) smax = Math.max(smax, Math.abs(v));
-  const stats = { facet_area_mm2: aF * 1e6, facet_diameter_mm: 2 * Math.sqrt(aF / Math.PI) * 1e3, facet_center_mm: [cx, cy], facet_tsd_count: nT, facet_lag_mm: delta,
-    sigma_facet: n ? sf[0] : 0, grad_T_K_mm: gT, max_front_slope_deg: n ? Math.atan(smax) * 180 / Math.PI : 0 };
-  return { L, tl, facet, dA, sigMap, stats };
-}
-
-function createNucleationMap(p, offcut, polys = ['4H', '6H', '3C'], nPhi = 36, tsd = 1e3, edgeWindow = 10) {
-  const M = { H: null, Hf: Object.fromEntries(polys.map(a => [a, 0])), Hs: {}, r: null, dA: null, seen: null, hist: [], marginMax: {},
-    edge: { S_max: 1, T_at_S_max: null, where: null, expected_edge_nuclei: 0, hours_above_onset: 0 } };
-  M.step = function (t, dt, stage, r, h, sigIn, T, Rseed, walls, frontEdge, gT = 2, dsdT = 0.01) {
-    const sig = sigIn.map(v => Math.max(v, 0)), tm = terraceMap(r, h, sig, T, offcut, p, nPhi, tsd, Rseed, gT, dsdT), { L, facet, dA, sigMap, stats } = tm, n = r.length;
-    if (!M.H || M.H[polys[0]].length !== n) { M.H = Object.fromEntries(polys.map(a => [a, Array.from({ length: n }, () => new Array(nPhi).fill(0))])); M.seen = Array.from({ length: n }, () => new Array(nPhi).fill(false)); }
-    const nucl = Object.fromEntries(polys.map(a => [a, 0])); let sFac = 0, Lmin = Infinity, Lmax = -Infinity, Lc = 0;
-    for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) {
-      const lk = PH.localKinetics(sigMap[i][k], T[i], L[i][k], p, polys);
-      for (const a of polys) { const inc = lk.rates[a] * dt; M.H[a][i][k] += inc; nucl[a] += inc * dA[i][k]; if (facet[i][k]) M.Hf[a] += inc * dA[i][k]; }
-      if (facet[i][k]) { sFac = Math.max(sFac, lk.smax); M.seen[i][k] = true; }
-      Lmin = Math.min(Lmin, L[i][k]); Lmax = Math.max(Lmax, L[i][k]); if (i === 0) Lc += L[i][k] / nPhi;
-    }
-    M.Hs[stage] = (M.Hs[stage] || 0) + polys.reduce((s, a) => s + nucl[a], 0);
-    M.r = r; M.dA = dA;
-    Object.assign(stats, { t_h: t, L_center_nm: Lc * 1e9, L_min_nm: Lmin * 1e9, L_max_nm: Lmax * 1e9, sigma_s_max_facet: sFac });
-    const margin = {};
-    if (stats.facet_area_mm2 > 0 && stats.sigma_facet > 0) {
-      let fi = -1, fk = -1; for (let i = 0; i < n && fi < 0; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) { fi = i; fk = k; break; }
-      const target = 1 / Math.max(stats.facet_area_mm2 * 1e-6, 1e-8) / 3600;
-      for (const a of polys) { const so = PH.onsetSigma(T[fi], L[fi][fk], p, target, a); margin[a] = isFinite(so) && so > 0 ? stats.sigma_facet / so : 0; M.marginMax[a] = Math.max(M.marginMax[a] || 0, margin[a]); }
-    }
-    stats.nucleation_margin = margin;
-    M.hist.push(stats);
-    const edgeNow = walls && walls.length ? M.edgeStep(walls, frontEdge, dt) : null;
-    return { stats, edgeNow, L, facet, sigMap };
-  };
-  M.edgeStep = function (walls, [re, ze], dt) {
-    const near = walls.filter(w => Math.hypot(w.r_mm - re, w.z_mm - ze) <= edgeWindow); if (!near.length) return null;
-    let k = 0, Jk = 0; for (let q = 0; q < near.length; q++) { const S = 1 + near[q].sigma, J = edgeRate(S, near[q].T_K); M.edge.expected_edge_nuclei += J * near[q].area_m2 * dt; if (S > 1 + near[k].sigma) k = q; }
-    const Sk = 1 + near[k].sigma; Jk = edgeRate(Sk, near[k].T_K);
-    if (Sk > M.edge.S_max) Object.assign(M.edge, { S_max: Sk, T_at_S_max: near[k].T_K, where: [near[k].r_mm, near[k].z_mm] });
-    if (Sk >= EDGE_ONSET_S) M.edge.hours_above_onset += dt / 3600;
-    return { S_max: Sk, T_K: near[k].T_K, r_mm: near[k].r_mm, z_mm: near[k].z_mm, J_m2_s: Jk };
-  };
-  M.result = function () {
-    if (!M.H) return { r_mm: [], phi_deg: [], hazard_per_m2: {}, expected_nuclei: {}, facet_nuclei: {}, by_stage: {}, margin_max: {}, facet_mask: [], facet_history: [], edge: M.edge };
-    const exp = {}; for (const a of polys) { let s = 0; for (let i = 0; i < M.r.length; i++) for (let k = 0; k < nPhi; k++) s += M.H[a][i][k] * M.dA[i][k]; exp[a] = s; }
-    return { r_mm: M.r, phi_deg: phiGrid(nPhi).map(v => v * 180 / Math.PI), hazard_per_m2: M.H, expected_nuclei: exp, facet_nuclei: Object.assign({}, M.Hf), by_stage: Object.assign({}, M.Hs),
-      margin_max: Object.assign({}, M.marginMax), facet_mask: M.seen.map(row => row.map(v => +v)), facet_history: M.hist, edge: M.edge, edge_onset_S: EDGE_ONSET_S, edge_gamma_eff_J_m2: Math.cbrt(EDGE_FG3) };
-  };
-  return M;
-}
-const API = { BL, EDGE_ONSET_S, edgeRate, frontSlope, phiGrid, spiralSpacing, sigma1, facetSigma, terraceMap, createNucleationMap };
-if (isNode) module.exports = API; else root.SiCNucl = API;
-})(typeof self !== 'undefined' ? self : this);
-
 // SiC Growth Studio — vapour transport, boule growth and the end-to-end run (port of reactor/transport.py + pipeline.py).
 (function (root) {
 'use strict';
@@ -1204,6 +1355,7 @@ const PH = isNode ? require('./physics.js') : root.SiCPhys;
 const GE = isNode ? require('./geometry.js') : root.SiCGeom;
 const FU = isNode ? require('./furnace.js') : root.SiCFurnace;
 const NU = isNode ? require('./nucleation.js') : root.SiCNucl;
+const BD = isNode ? require('./bed.js') : root.SiCBed;
 const SPECIES = ['Si', 'Si2C', 'SiC2'], M_SIC = 40.0962e-3, RHO_SIC = 3210, BL = 2.51325e-10, POLYS = ['4H', '6H', '3C'];
 
 function bandChol(A, N, W) { // in-place banded Cholesky, A[k*(W+1)+(k-m)] = A_km (m<=k)
@@ -1222,61 +1374,88 @@ const SI_AT = { Si: 1, Si2C: 2, SiC2: 1 }, C_AT = { Si: 0, Si2C: 1, SiC2: 2 }, E
 const REACTIVE = new Set(['graphite', 'porous_graphite', 'graphite_felt', 'rigid_felt']);
 const pSiLiq = T => 101325 * Math.exp(-384e3 / PH.RG * (1 / T - 1 / 3538));
 function rayleighAr(Tm, dT, L, P) { const mu = 2.1e-5 * Math.pow(Tm / 300, 0.7), rho = P * 0.039948 / (PH.RG * Tm), k = 0.0177 * Math.pow(Tm / 300, 0.72); return 9.81 / Tm * dT * L ** 3 / ((mu / rho) * (k / (rho * 520))); }
-// Port of reactor/transport.py: Hertz–Knudsen coupled to Si/C activities (stoichiometric crystal faces), reactive + leaking graphite walls.
-function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
+// Port of reactor/transport.py: Hertz–Knudsen coupled to Si/C activities (stoichiometric crystal and polycrystal faces),
+// reactive + leaking + passivating graphite walls, and the porous source bed / plate as volumetric Hertz–Knudsen sinks.
+function solveTransport(F, alphaIn, maxIter = 150, tol = 3e-6) {
   const c = F.case, cs = F.cs, NR = c.NR, NZ = c.NZ, T = F.T, P = Math.max(F.pressure, 1), proc = F.spec.process || {};
   const a = alphaIn ?? proc.condensation_coefficient ?? 0.1, wallMode = proc.wall_condition || 'reactive';
   const aWall = wallMode === 'equilibrium' ? a : (proc.wall_sticking ?? 0.02), kLeak = wallMode !== 'inert' ? (proc.wall_permeance_m_s ?? 1e-3) : 0, stoich = proc.surface_model !== 'carbon_limited';
-  const cav = new Uint8Array(c.N); let any = false, i0 = NR, i1 = -1, j0 = NZ, j1 = -1;
-  for (let k = 0; k < c.N; k++) if (cs.role[k] === 'growth_cavity' && c.gas[k]) { cav[k] = 1; any = true; const j = (k / NR) | 0, i = k - j * NR; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+  const cav = new Uint8Array(c.N); let any = false;
+  for (let k = 0; k < c.N; k++) if (cs.role[k] === 'growth_cavity' && c.gas[k]) { cav[k] = 1; any = true; }
   if (!any) return null;
-  const srcCell = k => cs.role[k] === 'source' && c.active[k], xtal = k => cs.material[k] === 'sic_crystal' && c.active[k], wallOk = k => c.active[k] && !cav[k] && !srcCell(k) && !xtal(k) && REACTIVE.has(cs.material[k]);
-  // faces in the Python order: direction blocks e, w, n, s; within each, cavity cells in row-major order
+  if (!F.bed || F.bed.mask.length !== c.N) F.bed = BD.createBed(F);
+  const bed = F.bed, dom = new Uint8Array(c.N); let i0 = NR, i1 = -1, j0 = NZ, j1 = -1;
+  for (let k = 0; k < c.N; k++) if (cav[k] || (bed.mask[k] && c.active[k])) { dom[k] = 1; const j = (k / NR) | 0, i = k - j * NR; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+  const xtal = k => cs.material[k] === 'sic_crystal' && c.active[k], polyCell = k => cs.role[k] === 'poly' && c.active[k];
+  const wallOk = k => c.active[k] && !dom[k] && !xtal(k) && !polyCell(k) && REACTIVE.has(cs.material[k]);
+  const nucleated = new Set([...(F._polyNucleated || [])].filter(k => F._polyActive && F._polyActive.has(k))), dose = F._wallDose || new Map(), d0 = (proc.wall_passivation_um ?? 30) * 1e-6;
+  // faces in the Python order: direction blocks e, w, n, s; within each, domain cells in row-major order
   const faces = [];
   for (const [dj, di, d] of [[0, 1, 0], [0, -1, 1], [1, 0, 2], [-1, 0, 3]])
-    for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) { const k = j * NR + i; if (!cav[k]) continue; const jj = j + dj, ii = i + di; if (jj < 0 || jj >= NZ || ii < 0 || ii >= NR) continue; const kk = jj * NR + ii; if (cav[kk]) continue;
-      const kind = srcCell(kk) ? 0 : xtal(kk) ? 1 : wallOk(kk) ? 2 : -1; if (kind < 0 || (kind === 2 && wallMode === 'inert')) continue;
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) { const k = j * NR + i; if (!dom[k]) continue; const jj = j + dj, ii = i + di; if (jj < 0 || jj >= NZ || ii < 0 || ii >= NR) continue; const kk = jj * NR + ii; if (dom[kk]) continue;
+      let kind = xtal(kk) ? 1 : polyCell(kk) ? 3 : wallOk(kk) ? 2 : -1; const key = `${jj},${ii},${d}`;
+      if (kind === 2 && cav[k] && nucleated.has(key)) kind = 3;
+      if (kind < 0 || (kind === 2 && wallMode === 'inert')) continue;
       const area = d <= 1 ? 2 * Math.PI * (d === 0 ? c.rf[i + 1] : c.rf[i]) * c.dz[j] : Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2), half = d <= 1 ? c.dr[i] / 2 : c.dz[j] / 2, Ts = T[kk], pe = PH.peq(Ts);
-      const f = { k, j, i, d, kind, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: kind === 1 ? pe.Si / pSiLiq(Ts) : 1, aC: 1, xW: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
-      SPECIES.forEach((s, q) => { const kHK = 1 / Math.sqrt(2 * Math.PI * PH.MOLAR[s] * PH.RG * Ts); f.GR[q] = (kind === 2 ? aWall : a) * kHK; f.GL[q] = kind === 2 ? kLeak / (PH.RG * Ts) : 0; });
+      const isX = kind === 1 || kind === 3, pas = kind === 2 && d0 > 0 ? 1 / (1 + (dose.get(key) || 0) * M_SIC / RHO_SIC / d0) : 1;
+      const f = { k, j, i, d, kind, key, isX, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: isX ? pe.Si / pSiLiq(Ts) : 1, aC: 1, xW: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
+      SPECIES.forEach((s, q) => { const kHK = 1 / Math.sqrt(2 * Math.PI * PH.MOLAR[s] * PH.RG * Ts); f.GR[q] = (kind === 2 ? aWall * pas : a) * kHK; f.GL[q] = kind === 2 ? kLeak / (PH.RG * Ts) : 0; });
       faces.push(f); }
-  const xEq = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (cav[k]) { const pe = PH.peq(T[k]); xEq[k] = Math.min(0.9, Math.max(0, (pe.Si + pe.Si2C + pe.SiC2) / P)); }
-  let xv = Float64Array.from(xEq); const st = F._transportState;
-  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); const w = st.xW ? st.xW.get(`${f.j},${f.i},${f.d}`) : undefined; f.xW = Math.min(1, Math.max(1e-12, w ?? 1)); } for (let k = 0; k < c.N; k++) if (cav[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
+  // porous bed: Bruggeman diffusivity and Hertz–Knudsen exchange with the grains (Chen 2026 ESI eqs 2-6)
+  const [, , epsB] = bed.fractions(), [aSub, aDep] = bed.exchangeArea(), cells = [];
+  const st = F._transportState, prevB = st && st.aCB ? st.aCB : new Map();
+  for (let k = 0; k < c.N; k++) { if (!(bed.mask[k] && c.active[k])) continue; const Tb = T[k], pe = PH.peq(Tb), hasC = bed.hasCarbon(k), aCmin = pe.Si / pSiLiq(Tb), j = (k / NR) | 0, i = k - j * NR;
+    const b = { k, j, i, Tb, peq: SPECIES.map(s => pe[s]), KB0: SPECIES.map(s => bed.p.source_sticking * c.vol[k] / Math.sqrt(2 * Math.PI * PH.MOLAR[s] * PH.RG * Tb)), hasC, aCmin, PB: SPECIES.map(s => pe[s]) };
+    b.KB = b.KB0.map(v => v * aSub[k]); b.aC = hasC ? 1 : Math.min(1, Math.max(aCmin, prevB.get(`${j},${i}`) ?? 1)); cells.push(b); }
+  const porf = k => bed.mask[k] && c.active[k] ? Math.max(epsB[k], bed.p.pore_close) ** 1.5 : 1;
+  const xEq = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (dom[k]) { const pe = PH.peq(T[k]); xEq[k] = Math.min(0.9, Math.max(0, (pe.Si + pe.Si2C + pe.SiC2) / P)); }
+  let xv = Float64Array.from(xEq);
+  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); const w = st.xW ? st.xW.get(`${f.j},${f.i},${f.d}`) : undefined; f.xW = Math.min(1, Math.max(1e-12, w ?? 1)); } for (let k = 0; k < c.N; k++) if (dom[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
   const nr = i1 - i0 + 1, nz = j1 - j0 + 1, n = nr * nz, W = nr, sub = (j, i) => (j - j0) * nr + (i - i0);
+  const pstar = (f, q, s) => f.peq[q] * (f.isX ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1);
   const p = {}; let it = 0;
   const solveSpecies = () => SPECIES.forEach((s, q) => {
-      const g = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (cav[k]) g[k] = PH.diffAr(s, T[k], P, proc.diffusivity) / Math.max(1e-3, 1 - xv[k]) / (PH.RG * T[k]);
+      const g = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (dom[k]) g[k] = porf(k) * PH.diffAr(s, T[k], P, proc.diffusivity) / Math.max(1e-3, 1 - xv[k]) / (PH.RG * T[k]);
       const A = new Float64Array(n * (W + 1)), rhs = new Float64Array(n);
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NR + i, u = sub(j, i); if (!cav[k]) { A[u * (W + 1)] = 1; continue; }
-        if (i < i1 && cav[k + 1]) { const G = 2 * Math.PI * c.rf[i + 1] * c.dz[j] / (c.dr[i] / (2 * g[k]) + c.dr[i + 1] / (2 * g[k + 1])); A[u * (W + 1)] += G; A[(u + 1) * (W + 1)] += G; A[(u + 1) * (W + 1) + 1] -= G; }
-        if (j < j1 && cav[k + NR]) { const G = Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2) / (c.dz[j] / (2 * g[k]) + c.dz[j + 1] / (2 * g[k + NR])); A[u * (W + 1)] += G; A[(u + nr) * (W + 1)] += G; A[(u + nr) * (W + 1) + nr] -= G; } }
-      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * ps / den; }
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NR + i, u = sub(j, i); if (!dom[k]) { A[u * (W + 1)] = 1; continue; }
+        if (i < i1 && dom[k + 1]) { const G = 2 * Math.PI * c.rf[i + 1] * c.dz[j] / (c.dr[i] / (2 * g[k]) + c.dr[i + 1] / (2 * g[k + 1])); A[u * (W + 1)] += G; A[(u + 1) * (W + 1)] += G; A[(u + 1) * (W + 1) + 1] -= G; }
+        if (j < j1 && dom[k + NR]) { const G = Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2) / (c.dz[j] / (2 * g[k]) + c.dz[j + 1] / (2 * g[k + NR])); A[u * (W + 1)] += G; A[(u + nr) * (W + 1)] += G; A[(u + nr) * (W + 1) + nr] -= G; } }
+      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * pstar(f, q, s) / den; }
+      for (const b of cells) { const u = sub(b.j, b.i); A[u * (W + 1)] += b.KB[q]; rhs[u] += b.KB[q] * b.peq[q] * b.aC ** EXPO[s]; }
       for (let u = 0; u < n; u++) A[u * (W + 1)] += 1e-30;
       bandChol(A, n, W); const x = bandSolve(A, n, W, rhs);
-      const fld = new Float64Array(c.N).fill(NaN); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (cav[j * NR + i]) fld[j * NR + i] = x[sub(j, i)];
-      p[s] = fld; for (const f of faces) f.pc[q] = fld[f.k];
+      const fld = new Float64Array(c.N).fill(NaN); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (dom[j * NR + i]) fld[j * NR + i] = x[sub(j, i)];
+      p[s] = fld; for (const f of faces) f.pc[q] = fld[f.k]; for (const b of cells) b.PB[q] = fld[b.k];
     });
   for (it = 1; it <= maxIter; it++) {
     solveSpecies();
-    let dx = 0; for (let k = 0; k < c.N; k++) if (cav[k]) { const xn = Math.min(0.9, Math.max(0, (p.Si[k] + p.Si2C[k] + p.SiC2[k]) / P)); dx = Math.max(dx, Math.abs(xn - xv[k])); xv[k] = 0.5 * xv[k] + 0.5 * xn; }
+    let dx = 0; for (let k = 0; k < c.N; k++) if (dom[k]) { const xn = Math.min(0.9, Math.max(0, (p.Si[k] + p.Si2C[k] + p.SiC2[k]) / P)); dx = Math.max(dx, Math.abs(xn - xv[k])); xv[k] = 0.5 * xv[k] + 0.5 * xn; }
+    if (cells.length && it <= 20) {   // condensing cells use the full solid area (frozen after 20 sweeps)
+      let ch = false; for (const b of cells) SPECIES.forEach((s, q) => { const v = b.KB0[q] * (b.PB[q] > b.peq[q] * b.aC ** EXPO[s] ? aDep[b.k] : aSub[b.k]); if (v !== b.KB[q]) { b.KB[q] = v; ch = true; } });
+      if (ch) dx = Math.max(dx, 1);
+    }
     let da = 0;
-    if (stoich) for (const f of faces) if (f.kind === 1) { const an = stoichAC(f), la = 0.3 * Math.log(f.aC) + 0.7 * Math.log(an); da = Math.max(da, Math.abs(la - Math.log(f.aC))); f.aC = Math.exp(la); }
+    for (const b of cells) if (!b.hasC) { const an = stoichAC({ gi: [1e30, 1e30, 1e30], GR: b.KB, pc: b.PB, peq: b.peq, aCmin: b.aCmin }), la = 0.3 * Math.log(b.aC) + 0.7 * Math.log(an); da = Math.max(da, Math.abs(la - Math.log(b.aC))); b.aC = Math.exp(la); }
+    if (stoich) for (const f of faces) if (f.isX) { const an = stoichAC(f), la = 0.3 * Math.log(f.aC) + 0.7 * Math.log(an); da = Math.max(da, Math.abs(la - Math.log(f.aC))); f.aC = Math.exp(la); }
     for (const f of faces) if (f.kind === 2) { const xn = wallXSi(f), lw = 0.3 * Math.log(f.xW) + 0.7 * Math.log(xn); da = Math.max(da, Math.abs(lw - Math.log(f.xW))); f.xW = Math.exp(lw); }
     if (it >= 3 && dx < tol && da < tol) break;
   }
   solveSpecies();   // final pass consistent with the converged a_C and x_v
-  F._transportState = { aC: new Map(faces.filter(f => f.kind === 1).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xW: new Map(faces.filter(f => f.kind === 2).map(f => [`${f.j},${f.i},${f.d}`, f.xW])), xv: Float64Array.from(xv), P };
-  const budget = { Si: { source: 0, crystal: 0, wall: 0, leak: 0 }, C: { source: 0, crystal: 0, wall: 0, leak: 0 } }, front = [], walls = [];
+  F._transportState = { aC: new Map(faces.filter(f => f.isX).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xW: new Map(faces.filter(f => f.kind === 2).map(f => [`${f.j},${f.i},${f.d}`, f.xW])), xv: Float64Array.from(xv), P, aCB: new Map(cells.map(b => [`${b.j},${b.i}`, b.aC])) };
+  const budget = { Si: { source: 0, crystal: 0, poly: 0, wall: 0, leak: 0 }, C: { source: 0, crystal: 0, poly: 0, wall: 0, leak: 0 } }, front = [], walls = [], poly = [];
+  const siOut = new Float64Array(c.N), cOut = new Float64Array(c.N);
+  for (const b of cells) { let rs = 0, rc = 0; SPECIES.forEach((s, q) => { const R = b.KB[q] * (b.peq[q] * b.aC ** EXPO[s] - b.PB[q]); rs += SI_AT[s] * R; rc += C_AT[s] * R; }); siOut[b.k] = rs; cOut[b.k] = rc; budget.Si.source += rs; budget.C.source += rc; }
   for (const f of faces) {
     const pf = {}, Jw = {}; let jsi = 0, jc = 0, lsi = 0, lc = 0;
-    SPECIES.forEach((s, q) => { const ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
-    const key = f.kind === 0 ? 'source' : f.kind === 1 ? 'crystal' : 'wall', sg = f.kind === 0 ? -1 : 1;
+    SPECIES.forEach((s, q) => { const ps = pstar(f, q, s), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
+    const lab = f.kind === 1 ? 'crystal' : f.kind === 3 ? 'poly' : 'wall';
+    budget.Si[lab] += jsi * f.area; budget.C[lab] += jc * f.area; if (f.kind === 2) { budget.Si.leak += lsi * f.area; budget.C.leak += lc * f.area; }
+    const sgw = Math.sqrt(Math.max(pf.Si, 0) * Math.max(pf.SiC2, 0) / (f.peq[0] * f.peq[2])) - 1;
     if (f.kind === 2) walls.push({ r_mm: (f.d === 0 ? c.rf[f.i + 1] : f.d === 1 ? c.rf[f.i] : c.rc[f.i]) * 1e3, z_mm: (f.d === 2 ? c.zf[f.j + 1] : f.d === 3 ? c.zf[f.j] : c.zc[f.j]) * 1e3, T_K: f.Ts,
-      sigma: Math.sqrt(Math.max(pf.Si, 0) * Math.max(pf.SiC2, 0) / (f.peq[0] * f.peq[2])) - 1, J_Si: jsi, area_m2: f.area });
-    budget.Si[key] += sg * jsi * f.area; budget.C[key] += sg * jc * f.area; if (f.kind === 2) { budget.Si.leak += lsi * f.area; budget.C.leak += lc * f.area; }
+      sigma: sgw, J_Si: jsi, area_m2: f.area, key: f.key, cavity: !!cav[f.k] });
+    if (f.kind === 3) poly.push({ key: f.key, gas: [f.j, f.i], T_K: f.Ts, r_mm: (f.d === 0 ? c.rf[f.i + 1] : f.d === 1 ? c.rf[f.i] : c.rc[f.i]) * 1e3, z_mm: (f.d === 2 ? c.zf[f.j + 1] : f.d === 3 ? c.zf[f.j] : c.zc[f.j]) * 1e3, J_Si: jsi, J_C: jc, area_m2: f.area, a_C: f.aC, rate_m_s: Math.min(jsi, jc) * M_SIC / RHO_SIC, sigma: sgw });
     if (f.kind === 1 && f.d === 2) {
-      const pe = { Si: f.peq[0], Si2C: f.peq[1], SiC2: f.peq[2] }, sig = Math.sqrt(Math.max(pf.Si, 0) * Math.max(pf.SiC2, 0) / (pe.Si * pe.SiC2)) - 1;
+      const pe = { Si: f.peq[0], Si2C: f.peq[1], SiC2: f.peq[2] }, sig = sgw;
       let regime = 'stoichiometric'; if (stoich && f.aC >= 1 - 1e-9 && jc > jsi * (1 + 1e-6)) regime = 'C-rich'; else if (stoich && f.aC <= f.aCmin * (1 + 1e-9) && jsi > jc * (1 + 1e-6)) regime = 'Si-rich';
       front.push({ r_mm: c.rc[f.i] * 1e3, z_mm: c.zf[f.j + 1] * 1e3, T_K: f.Ts, p_face: pf, J: Jw, J_C: jc, J_Si: jsi, sigma_v: sig, sigma_carrier: (pf.Si2C + 2 * pf.SiC2) / (pe.Si2C + 2 * pe.SiC2) - 1,
         a_C: f.aC, a_Si: f.aCmin / f.aC, C_Si_vapour: (pf.Si2C + 2 * pf.SiC2) / Math.max(pf.Si + 2 * pf.Si2C + pf.SiC2, 1e-30), regime, excess_C: Math.max(jc - jsi, 0), excess_Si: Math.max(jsi - jc, 0),
@@ -1287,7 +1466,7 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
   let tmin = Infinity, tmax = -Infinity, ts = 0, nc = 0, jlo = NZ, jhi = -1; for (let k = 0; k < c.N; k++) if (cav[k]) { tmin = Math.min(tmin, T[k]); tmax = Math.max(tmax, T[k]); ts += T[k]; nc++; const j = (k / NR) | 0; jlo = Math.min(jlo, j); jhi = Math.max(jhi, j); }
   let dzm = 0; for (let j = 0; j < NZ; j++) dzm += c.dz[j]; dzm /= NZ;
   const Ra = rayleighAr(ts / nc, tmax - tmin, c.zc[jhi] - c.zc[jlo] + dzm, P);
-  return { p, front, walls, source_flux_mol_s: budget.C.source, deposit_flux_mol_s: budget.C.crystal, balance: budget, rayleigh: Ra, iterations: it };
+  return { p, front, walls, poly, bed: { si_out: siOut, c_out: cOut }, source_flux_mol_s: budget.C.source, deposit_flux_mol_s: budget.C.crystal, balance: budget, rayleigh: Ra, iterations: it };
 }
 function wallXSi(f) {   // bare graphite: zero net Si exchange; x = 1 (SiC + C) where Si would deposit
   const S_ = [1, 2, 1], Aq = [0, 1, 2].map(q => f.GR[q] * f.gi[q] * f.pc[q] / (f.gi[q] + f.GR[q] + f.GL[q])), Bq = [0, 1, 2].map(q => f.GR[q] * (f.gi[q] + f.GL[q]) * f.peq[q] / (f.gi[q] + f.GR[q] + f.GL[q]));
@@ -1317,12 +1496,14 @@ function createBoule(F) {
 
 function prepare(spec) { const cs = GE.resolve(spec, PH.MATERIALS); return { cs, F: FU.createFurnace(spec, cs) }; }
 
-function fieldSnapshot(F, tr, boule) {
+function fieldSnapshot(F, tr, boule, poly) {
   const c = F.case, T = new Float32Array(c.N), Q = new Float32Array(c.N);
   for (let k = 0; k < c.N; k++) { T[k] = (c.active[k] || c.cold[k]) ? F.T[k] : 0; Q[k] = c.active[k] ? F.P * F.ind.weights[k] / c.vol[k] : 0; }
   const s = { t_h: F.t, T_K: Array.from(T, v => Math.round(v * 10) / 10), Q_W_m3: Array.from(Q, v => Math.round(v)), power_W: F.P };
   if (boule) s.boule_mm = Array.from(boule.th, v => Math.round(v * 1e7) / 1e4);
   if (tr) { s.p_Pa = {}; for (const sp of SPECIES) s.p_Pa[sp] = Array.from(tr.p[sp], v => Number.isFinite(v) ? Math.round(v * 1000) / 1000 : 0); }
+  if (F.bed) s.bed = F.bed.snapshot();
+  if (poly) s.poly = poly.snapshot();
   return s;
 }
 function geometryPayload(F) {
@@ -1339,6 +1520,8 @@ function runCase(spec, opts = {}, onProgress) {
   const series = [], profiles = [], snaps = [], hazard = {}; let rFront = null, peak = null, lastField = -1e9;
   const chem = { aCmin: Infinity, aCmax: -Infinity, aSimax: -Infinity, hC: 0, hS: 0, siWall: 0, siLeak: 0, Ra: 0 };
   const fieldsEvery = opts.fields_every_h ?? 2;
+  const poly = BD.createPoly(F, proc.edge_window_mm ?? 10); let zSeed = 0;
+  for (let j = 0; j < F.case.NZ && !zSeed; j++) for (let i = 0; i < F.case.NR; i++) if (cs.role[j * F.case.NR + i] === 'seed') { zSeed = F.case.zf[j] * 1e3; break; }
   for (let kk = 0; kk < nOut; kk++) {
     const dtOut = (times[kk] - tPrev) * 3600; F.advance(times[kk] - tPrev, opts.dt_s ?? 180); tPrev = times[kk];
     const rc = FU.recipeAt(F.recipe, F.t), row = F.record(rc);
@@ -1348,7 +1531,7 @@ function runCase(spec, opts = {}, onProgress) {
       const fr = tr.front, dt = dtOut, sig = fr.map(f => f.sigma_v), r = fr.map(f => f.r_mm), Ts = fr.map(f => f.T_K), rate = fr.map(f => f.rate_mm_h), smax = [];
       fr.forEach((f, q) => { const lk = PH.localKinetics(Math.max(0, sig[q]), Ts[q], terrace, kin, POLYS); smax.push(lk.smax); for (const al of POLYS) { if (!hazard[al] || hazard[al].length !== fr.length) hazard[al] = new Array(fr.length).fill(0); hazard[al][q] += lk.rates[al] * dt; } });
       const hmm = fr.map(f => boule.th[f.i] * 1e3), [gT, dsdT] = frontGradients(F, fr);
-      const nst = nmap.step(F.t, dt, rc.stage, r, hmm, sig, Ts, boule.seedRadius(), tr.walls, [boule.seedRadius(), fr[fr.length - 1].z_mm], gT, dsdT), fst = nst.stats, edgeNow = nst.edgeNow;
+      const nst = nmap.step(F.t, dt, rc.stage, r, hmm, sig, Ts, boule.seedRadius(), tr.walls.concat(tr.poly), [boule.seedRadius(), fr[fr.length - 1].z_mm], gT, dsdT), fst = nst.stats, edgeNow = nst.edgeNow;
       Object.assign(row, { facet_diameter_mm: fst.facet_diameter_mm, facet_offset_mm: fst.facet_area_mm2 > 0 ? Math.hypot(fst.facet_center_mm[0], fst.facet_center_mm[1]) : 0,
         front_slope_max_deg: fst.max_front_slope_deg, facet_lag_mm: fst.facet_lag_mm, sigma_facet: fst.sigma_facet, grad_T_crystal_K_mm: fst.grad_T_K_mm,
         margin_4H: fst.nucleation_margin['4H'] || 0, margin_6H: fst.nucleation_margin['6H'] || 0, margin_3C: fst.nucleation_margin['3C'] || 0,
@@ -1366,8 +1549,13 @@ function runCase(spec, opts = {}, onProgress) {
       chem.aCmin = Math.min(chem.aCmin, ...aC); chem.aCmax = Math.max(chem.aCmax, ...aC); chem.aSimax = Math.max(chem.aSimax, ...aSi); chem.hC += dt / 3600 * (nC > 0); chem.hS += dt / 3600 * (nS > 0); chem.siWall += tr.balance.Si.wall * dt; chem.siLeak += tr.balance.Si.leak * dt; chem.Ra = Math.max(chem.Ra, tr.rayleigh);
       profiles.push({ t_h: F.t, r_mm: r, T_K: Ts, sigma_v: sig, rate_mm_h: rate, sigma_terrace_max: smax, a_C: aC, a_Si: aSi, regime: reg, C_Si: fr.map(f => f.C_Si_vapour), p_face: Object.fromEntries(SPECIES.map(sp => [sp, fr.map(f => f.p_face[sp])])) });
     }
+    if (tr) {   // source bed (graphitization / recrystallization) and polycrystal deposits evolve with the transport rates
+      F.bed.update(tr.bed.si_out, tr.bed.c_out, dtOut);
+      poly.step(tr, dtOut, F.t, [boule.seedRadius(), tr.front.length ? tr.front[tr.front.length - 1].z_mm : zSeed]);
+      Object.assign(row, F.bed.stats(), poly.stats(), { Si_poly_mol_s: tr.balance.Si.poly, Si_source_mol_s: tr.balance.Si.source, Si_crystal_mol_s: tr.balance.Si.crystal });
+    }
     let snapNow = null;
-    if (F.t - lastField >= fieldsEvery - 1e-9 || kk === nOut - 1) { snapNow = fieldSnapshot(F, tr, boule); snaps.push(snapNow); lastField = F.t; }
+    if (F.t - lastField >= fieldsEvery - 1e-9 || kk === nOut - 1) { snapNow = fieldSnapshot(F, tr, boule, poly); snaps.push(snapNow); lastField = F.t; }
     series.push(row);
     if (onProgress) onProgress(F.t / total, row, snapNow);
   }
@@ -1385,7 +1573,8 @@ function runCase(spec, opts = {}, onProgress) {
       facet_share_of_nuclei: mapTot > 0 ? Object.values(nm.facet_nuclei).reduce((a, b) => a + b, 0) / mapTot : 0, nuclei_by_stage: nm.by_stage, nucleation_margin_max: nm.margin_max,
       final_facet_diameter_mm: lastF.facet_diameter_mm ?? 0, final_facet_center_mm: lastF.facet_center_mm ?? [null, null],
       edge_S_max: nm.edge.S_max, edge_expected_nuclei: nm.edge.expected_edge_nuclei, edge_hours_above_onset: nm.edge.hours_above_onset, edge_onset_S: nm.edge_onset_S, startup,
-      P_step_flow_only: Math.exp(-mapTot), front_a_C_range: [isFinite(chem.aCmin) ? chem.aCmin : null, isFinite(chem.aCmax) ? chem.aCmax : null], front_a_Si_max: isFinite(chem.aSimax) ? chem.aSimax : null, hours_with_C_rich_front: chem.hC, hours_with_Si_rich_front: chem.hS, Si_taken_up_by_walls_g: chem.siWall * 28.0855, Si_lost_through_walls_g: chem.siLeak * 28.0855, max_rayleigh: chem.Ra, surface_model: proc.surface_model || 'stoichiometric', wall_condition: proc.wall_condition || 'reactive', max_generator_kW: Math.max(...series.map(r => r.generator_W)) / 1e3, problems: cs.problems, runtime_s: (Date.now() - t0) / 1e3 },
+      P_step_flow_only: Math.exp(-mapTot), front_a_C_range: [isFinite(chem.aCmin) ? chem.aCmin : null, isFinite(chem.aCmax) ? chem.aCmax : null], front_a_Si_max: isFinite(chem.aSimax) ? chem.aSimax : null, hours_with_C_rich_front: chem.hC, hours_with_Si_rich_front: chem.hS, Si_taken_up_by_walls_g: chem.siWall * 28.0855, Si_lost_through_walls_g: chem.siLeak * 28.0855, max_rayleigh: chem.Ra, surface_model: proc.surface_model || 'stoichiometric', wall_condition: proc.wall_condition || 'reactive', max_generator_kW: Math.max(...series.map(r => r.generator_W)) / 1e3, problems: cs.problems, runtime_s: (Date.now() - t0) / 1e3,
+      ...(F.bed ? Object.fromEntries(Object.entries(F.bed.stats()).map(([k, v]) => ['final_' + k, v])) : {}), ...Object.fromEntries(Object.entries(poly.stats()).map(([k, v]) => ['final_' + k, v])) },
     series, seed_profiles: profiles, fields: snaps, geometry: geometryPayload(F),
     nucleation: { r_mm: rFront || [], hazard_per_m2: hazard, peak_sigma_v: peak || [] }, nucleation_map: nm,
     boule: { r_mm: Array.from(F.case.rc, v => v * 1e3), thickness_mm: Array.from(boule.th, v => v * 1e3), seed_columns: boule.cols },
@@ -1709,6 +1898,7 @@ const MATERIALS = {
   rigid_felt: { label: 'Rigid felt', kind: 'porous', rho: 180, eps: 0.8, color: '#d9c79a', sigma: () => 400 },
   sic_powder: { label: 'SiC powder (source)', kind: 'porous', rho: 1500, eps: 0.9, color: '#b9cc9a', sigma: () => 10 },
   sic_crystal: { label: 'SiC crystal (seed)', kind: 'solid', rho: 3210, eps: 0.85, color: '#4fae7e', sigma: () => 2e3 },
+  sic_poly: { label: 'Polycrystalline SiC deposit', kind: 'solid', rho: 3210, eps: 0.9, color: '#6f7b52', sigma: () => 2e3 },
   tac: { label: 'TaC', kind: 'solid', rho: 14500, eps: 0.6, color: '#c9a86a', sigma: () => 3e6 },
   quartz: { label: 'Quartz', kind: 'solid', rho: 2200, eps: 0.85, color: '#bfe2ef', sigma: () => 0 },
   coil: { label: 'Induction coil (Cu)', kind: 'coil', rho: 8960, eps: 0, color: '#d98b4a', sigma: () => 0 },
@@ -1726,6 +1916,7 @@ function conductivity(key, T, o) {
     }
     case 'sic_powder': { const e = o.powder_porosity, d = o.powder_grain_mm * 1e-3; return (1 - e) * kSiC(T) + e * (kAr(T) + 8 / 3 * 0.9 * SIG * T * T * T * d); }
     case 'sic_crystal': return kSiC(T);
+    case 'sic_poly': return 0.7 * kSiC(T);   // grain boundaries: ~70 % of single-crystal conductivity (assumed)
     case 'tac': return 22 + 0.008 * Math.max(0, T - 300);
     case 'quartz': return 1.4 + 1.2e-3 * Math.max(0, T - 300);
     case 'gas': return kAr(T);
@@ -1734,7 +1925,7 @@ function conductivity(key, T, o) {
 }
 function heatCapacity(key, T) {
   if (key === 'graphite' || key === 'porous_graphite' || key === 'graphite_felt' || key === 'rigid_felt') return cpGraph(T);
-  if (key === 'sic_powder' || key === 'sic_crystal') return cpSiC(T);
+  if (key === 'sic_powder' || key === 'sic_crystal' || key === 'sic_poly') return cpSiC(T);
   if (key === 'tac') return 190 + 0.03 * Math.max(0, T - 300);
   if (key === 'quartz') return 1050; if (key === 'gas') return 520; return 500;
 }
@@ -1790,7 +1981,7 @@ function localKinetics(sigV, T, L, p, polys = ['4H', '6H', '3C'], n = 21) {
 // onset σ_v for a target rate (studio regime map)
 function onsetSigma(T, L, p, target, poly = '4H') { let lo = -3, hi = 1.5; if (localKinetics(10 ** hi, T, L, p, [poly]).rates[poly] < target) return Infinity; for (let it = 0; it < 50; it++) { const m = (lo + hi) / 2; if (localKinetics(10 ** m, T, L, p, [poly]).rates[poly] >= target) hi = m; else lo = m; } return 10 ** hi; }
 
-const API = { SIG, KB, RG, MATERIALS, THERMAL_DEFAULTS, conductivity, heatCapacity, peq, MOLAR, CATOMS, diffAr, KIN_DEFAULTS, kinParams, localKinetics, nucRate, onsetSigma, beta, xsAt };
+const API = { SIG, KB, RG, MATERIALS, kSiC, kAr, kGraph, THERMAL_DEFAULTS, conductivity, heatCapacity, peq, MOLAR, CATOMS, diffAr, KIN_DEFAULTS, kinParams, localKinetics, nucRate, onsetSigma, beta, xsAt };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCPhys = API;
 })(typeof self !== 'undefined' ? self : this);
 
@@ -1883,6 +2074,240 @@ const API = { halton, enclosureFaces, viewFactors, buildEnclosure };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCRad = API;
 })(typeof self !== 'undefined' ? self : this);
 
+// SiC Growth Studio: wafer-resolved 2D-nucleation risk. Line-for-line port of sic_pvt/reactor/nucleation_map.py
+// (local vicinal angle, Brice-type lagging facet, spiral-spaced facet terraces, (r, φ) polytype hazard,
+// facet nucleation margin, Yang-type seed-edge guardrail).
+(function (root) {
+'use strict';
+const isNode = typeof module !== 'undefined' && module.exports;
+const PH = isNode ? require('./physics.js') : root.SiCPhys;
+const BL = 1.0053e-9 / 4, KB = 1.380649e-23, VSIC = 40.0962e-3 / 3210.0 / 6.02214076e23;
+const EDGE_J0 = 1e30, EDGE_ONSET_S = 1.43, EDGE_ONSET_T = 2700.0, EDGE_ONSET_J = 1 / 3600;
+const EDGE_FG3 = (() => { const kT = KB * EDGE_ONSET_T, n = Math.log(EDGE_J0 / EDGE_ONSET_J); return n * 3 * kT ** 3 * Math.log(EDGE_ONSET_S) ** 2 / (16 * Math.PI * VSIC ** 2); })();
+const omega = p => p.a * p.a * Math.sqrt(3) / 2;
+
+function edgeRate(S, T) {
+  if (!(S > 1)) return 0;
+  const kT = KB * T, lnS = Math.log(Math.max(S, 1 + 1e-12)), dg = 16 * Math.PI * EDGE_FG3 * VSIC ** 2 / (3 * kT * kT * lnS * lnS);
+  return EDGE_J0 * Math.exp(-Math.min(dg / kT, 700));
+}
+const phiGrid = n => Array.from({ length: n }, (_, k) => (k + 0.5) * 2 * Math.PI / n);
+// numpy.gradient(h, r): second order inside (non-uniform), first order at the ends
+function frontSlope(rIn, hIn) {
+  // faces can share a radius (stepped front): average them first, like np.unique + bincount in Python
+  const m = new Map(); rIn.forEach((v, i) => { const e = m.get(v) || [0, 0]; e[0] += hIn[i]; e[1]++; m.set(v, e); });
+  const r = [...m.keys()].sort((a, b) => a - b), h = r.map(v => m.get(v)[0] / m.get(v)[1]);
+  const gu = slopeUnique(r, h), at = new Map(r.map((v, i) => [v, gu[i]]));
+  return rIn.map(v => at.get(v));
+}
+function slopeUnique(r, h) {
+  const n = r.length, g = new Array(n).fill(0); if (n < 2) return g;
+  g[0] = (h[1] - h[0]) / (r[1] - r[0]); g[n - 1] = (h[n - 1] - h[n - 2]) / (r[n - 1] - r[n - 2]);
+  for (let i = 1; i < n - 1; i++) { const hs = r[i] - r[i - 1], hd = r[i + 1] - r[i]; g[i] = (hs * hs * h[i + 1] + (hd * hd - hs * hs) * h[i] - hd * hd * h[i - 1]) / (hs * hd * (hd + hs)); }
+  return g;
+}
+function spiralSpacing(sig, T, p) { const dmu = KB * T * Math.log1p(Math.max(sig, -0.999999)); return dmu > 0 ? 19 * PH.beta(p, T) * omega(p) / dmu : Infinity; }
+const sigma1 = (T, p) => 19 * PH.beta(p, T) * omega(p) / (2 * PH.xsAt(p, T) * KB * T);
+function facetSigma(sig, T, p) { const s = Math.max(sig, 0), s1 = sigma1(T, p); return s < s1 ? Math.sqrt(s * s1) : s; }
+
+function terraceMap(r, h, sigIn, T, offcut, p, nPhi = 36, tsd = 1e3, Rseed = null, gT = 2, dsdT = 0.01) {
+  const n = r.length, sig = sigIn.map(v => Math.max(v, 0)), s = frontSlope(r, h), t0 = Math.tan(offcut * Math.PI / 180), ph = phiGrid(nPhi);
+  const tl = [], hc = []; let hmax = -Infinity, hmin = Infinity;
+  for (let i = 0; i < n; i++) { const a = [], b = []; for (let k = 0; k < nPhi; k++) { const c = Math.cos(ph[k]), sn = Math.sin(ph[k]); a.push(Math.sqrt((t0 - s[i] * c) ** 2 + (s[i] * sn) ** 2)); const v = h[i] - t0 * r[i] * c; b.push(v); hmax = Math.max(hmax, v); hmin = Math.min(hmin, v); } tl.push(a); hc.push(b); }
+  const sf = sig.map((v, i) => facetSigma(v, T[i], p));
+  const dsf = n && sig[0] > 1e-4 ? sf[0] - sig[0] : 0;
+  const delta = dsf > 0 ? dsf / Math.max(dsdT * Math.max(gT, 1e-3), 1e-9) : 0;
+  const facet = hc.map(row => row.map(v => delta > 0 && hmax - hmin > 0 && v >= hmax - delta));
+  const R = Rseed != null ? Rseed : (n > 1 ? r[n - 1] + 0.5 * (r[n - 1] - r[n - 2]) : 1);
+  const edges = [0]; for (let i = 1; i < n; i++) edges.push(0.5 * (r[i] + r[i - 1])); edges.push(R);
+  const dA = []; for (let i = 0; i < n; i++) { const v = Math.PI * ((edges[i + 1] * 1e-3) ** 2 - (edges[i] * 1e-3) ** 2) / nPhi; dA.push(new Array(nPhi).fill(v)); }
+  let aF = 0; for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) aF += dA[i][k];
+  const nT = aF * tsd * 1e4, L = [], sigMap = [];
+  for (let i = 0; i < n; i++) { const lam = spiralSpacing(sf[i], T[i], p), Lr = [], sr = [];
+    for (let k = 0; k < nPhi; k++) { const Lv = tl[i][k] > 0 ? BL / tl[i][k] : Infinity; let v = facet[i][k] ? lam : Lv; if (nT > 0 && nT < 1 && facet[i][k]) v = Math.sqrt(aF / Math.PI); Lr.push(Math.min(v, 1e-3)); sr.push(facet[i][k] ? sf[i] : sig[i]); }
+    L.push(Lr); sigMap.push(sr); }
+  let cx = NaN, cy = NaN;
+  if (aF > 0) { let sx = 0, sy = 0, sw = 0; for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) { sx += r[i] * Math.cos(ph[k]) * dA[i][k]; sy += r[i] * Math.sin(ph[k]) * dA[i][k]; sw += dA[i][k]; } cx = sx / sw; cy = sy / sw; }
+  let smax = 0; for (const v of s) smax = Math.max(smax, Math.abs(v));
+  const stats = { facet_area_mm2: aF * 1e6, facet_diameter_mm: 2 * Math.sqrt(aF / Math.PI) * 1e3, facet_center_mm: [cx, cy], facet_tsd_count: nT, facet_lag_mm: delta,
+    sigma_facet: n ? sf[0] : 0, grad_T_K_mm: gT, max_front_slope_deg: n ? Math.atan(smax) * 180 / Math.PI : 0 };
+  return { L, tl, facet, dA, sigMap, stats };
+}
+
+function createNucleationMap(p, offcut, polys = ['4H', '6H', '3C'], nPhi = 36, tsd = 1e3, edgeWindow = 10) {
+  const M = { H: null, Hf: Object.fromEntries(polys.map(a => [a, 0])), Hs: {}, r: null, dA: null, seen: null, hist: [], marginMax: {},
+    edge: { S_max: 1, T_at_S_max: null, where: null, expected_edge_nuclei: 0, hours_above_onset: 0 } };
+  M.step = function (t, dt, stage, r, h, sigIn, T, Rseed, walls, frontEdge, gT = 2, dsdT = 0.01) {
+    const sig = sigIn.map(v => Math.max(v, 0)), tm = terraceMap(r, h, sig, T, offcut, p, nPhi, tsd, Rseed, gT, dsdT), { L, facet, dA, sigMap, stats } = tm, n = r.length;
+    if (!M.H || M.H[polys[0]].length !== n) { M.H = Object.fromEntries(polys.map(a => [a, Array.from({ length: n }, () => new Array(nPhi).fill(0))])); M.seen = Array.from({ length: n }, () => new Array(nPhi).fill(false)); }
+    const nucl = Object.fromEntries(polys.map(a => [a, 0])); let sFac = 0, Lmin = Infinity, Lmax = -Infinity, Lc = 0;
+    for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) {
+      const lk = PH.localKinetics(sigMap[i][k], T[i], L[i][k], p, polys);
+      for (const a of polys) { const inc = lk.rates[a] * dt; M.H[a][i][k] += inc; nucl[a] += inc * dA[i][k]; if (facet[i][k]) M.Hf[a] += inc * dA[i][k]; }
+      if (facet[i][k]) { sFac = Math.max(sFac, lk.smax); M.seen[i][k] = true; }
+      Lmin = Math.min(Lmin, L[i][k]); Lmax = Math.max(Lmax, L[i][k]); if (i === 0) Lc += L[i][k] / nPhi;
+    }
+    M.Hs[stage] = (M.Hs[stage] || 0) + polys.reduce((s, a) => s + nucl[a], 0);
+    M.r = r; M.dA = dA;
+    Object.assign(stats, { t_h: t, L_center_nm: Lc * 1e9, L_min_nm: Lmin * 1e9, L_max_nm: Lmax * 1e9, sigma_s_max_facet: sFac });
+    const margin = {};
+    if (stats.facet_area_mm2 > 0 && stats.sigma_facet > 0) {
+      let fi = -1, fk = -1; for (let i = 0; i < n && fi < 0; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) { fi = i; fk = k; break; }
+      const target = 1 / Math.max(stats.facet_area_mm2 * 1e-6, 1e-8) / 3600;
+      for (const a of polys) { const so = PH.onsetSigma(T[fi], L[fi][fk], p, target, a); margin[a] = isFinite(so) && so > 0 ? stats.sigma_facet / so : 0; M.marginMax[a] = Math.max(M.marginMax[a] || 0, margin[a]); }
+    }
+    stats.nucleation_margin = margin;
+    M.hist.push(stats);
+    const edgeNow = walls && walls.length ? M.edgeStep(walls, frontEdge, dt) : null;
+    return { stats, edgeNow, L, facet, sigMap };
+  };
+  M.edgeStep = function (walls, [re, ze], dt) {
+    const near = walls.filter(w => Math.hypot(w.r_mm - re, w.z_mm - ze) <= edgeWindow); if (!near.length) return null;
+    let k = 0, Jk = 0; for (let q = 0; q < near.length; q++) { const S = 1 + near[q].sigma, J = edgeRate(S, near[q].T_K); M.edge.expected_edge_nuclei += J * near[q].area_m2 * dt; if (S > 1 + near[k].sigma) k = q; }
+    const Sk = 1 + near[k].sigma; Jk = edgeRate(Sk, near[k].T_K);
+    if (Sk > M.edge.S_max) Object.assign(M.edge, { S_max: Sk, T_at_S_max: near[k].T_K, where: [near[k].r_mm, near[k].z_mm] });
+    if (Sk >= EDGE_ONSET_S) M.edge.hours_above_onset += dt / 3600;
+    return { S_max: Sk, T_K: near[k].T_K, r_mm: near[k].r_mm, z_mm: near[k].z_mm, J_m2_s: Jk };
+  };
+  M.result = function () {
+    if (!M.H) return { r_mm: [], phi_deg: [], hazard_per_m2: {}, expected_nuclei: {}, facet_nuclei: {}, by_stage: {}, margin_max: {}, facet_mask: [], facet_history: [], edge: M.edge };
+    const exp = {}; for (const a of polys) { let s = 0; for (let i = 0; i < M.r.length; i++) for (let k = 0; k < nPhi; k++) s += M.H[a][i][k] * M.dA[i][k]; exp[a] = s; }
+    return { r_mm: M.r, phi_deg: phiGrid(nPhi).map(v => v * 180 / Math.PI), hazard_per_m2: M.H, expected_nuclei: exp, facet_nuclei: Object.assign({}, M.Hf), by_stage: Object.assign({}, M.Hs),
+      margin_max: Object.assign({}, M.marginMax), facet_mask: M.seen.map(row => row.map(v => +v)), facet_history: M.hist, edge: M.edge, edge_onset_S: EDGE_ONSET_S, edge_gamma_eff_J_m2: Math.cbrt(EDGE_FG3) };
+  };
+  return M;
+}
+const API = { BL, EDGE_ONSET_S, edgeRate, frontSlope, phiGrid, spiralSpacing, sigma1, facetSigma, terraceMap, createNucleationMap };
+if (isNode) module.exports = API; else root.SiCNucl = API;
+})(typeof self !== 'undefined' ? self : this);
+
+// SiC Growth Studio — reacting source bed (graphitization / recrystallization), porous graphite plate and
+// parasitic polycrystal deposits. Ports of reactor/source_bed.py and reactor/poly_deposit.py (same order of operations).
+(function (root) {
+'use strict';
+const isNode = typeof module !== 'undefined' && module.exports;
+const NU = isNode ? require('./nucleation.js') : root.SiCNucl;
+const M_SIC = 40.0962e-3, RHO_SIC = 3210, M_C = 12.011e-3, RHO_GRAPHITE = 1850, SIG = 5.670374419e-8;
+const BED_DEFAULTS = { source_grain_mm: 1.0, source_area_factor: 0.8, source_sticking: 0.012, source_porosity: 0.65, residue_density: 550, residue_k: 3.0, plate_pore_mm: 0.05, pore_close: 0.35 };
+function bedParams(proc) { const p = Object.assign({}, BED_DEFAULTS); for (const k of Object.keys(BED_DEFAULTS)) if (proc && proc[k] !== undefined) p[k] = +proc[k]; return p; }
+
+// Chen's porous graphite plate: cavity gas cells in [z_source_top + gap, + thickness] become porous graphite, role 'plate'
+function addPorousPlate(spec, c, cs) {
+  const pp = (spec.process || {}).porous_plate; if (!pp) return false;
+  const NR = c.NR; let jtop = -1, anyCav = false;
+  for (let k = 0; k < c.N; k++) { if (cs.role[k] === 'source' && c.active[k]) jtop = Math.max(jtop, (k / NR) | 0); if (cs.role[k] === 'growth_cavity' && c.gas[k]) anyCav = true; }
+  if (jtop < 0 || !anyCav) return false;
+  const z0 = c.zf[jtop + 1] + (pp.gap_mm ?? 10) * 1e-3, z1 = z0 + (pp.thickness_mm ?? 3) * 1e-3; let any = false;
+  for (let k = 0; k < c.N; k++) { const j = (k / NR) | 0; if (c.zc[j] > z0 && c.zc[j] < z1 && cs.role[k] === 'growth_cavity' && c.gas[k]) { cs.material[k] = 'porous_graphite'; cs.role[k] = 'plate'; any = true; } }
+  return any;
+}
+
+function createBed(F) {
+  const c = F.case, cs = F.cs, N = c.N, proc = F.spec.process || {}, p = bedParams(proc);
+  const src = new Uint8Array(N), plate = new Uint8Array(N), mask = new Uint8Array(N), V = new Float64Array(N), rhoRes = new Float64Array(N), rg = new Float64Array(N);
+  const e0 = p.source_porosity, ep = ((proc.porous_plate || {}).porosity ?? 0.4);
+  const NSiC = new Float64Array(N), NC = new Float64Array(N), NSi = new Float64Array(N);
+  for (let k = 0; k < N; k++) {
+    src[k] = cs.role[k] === 'source' && c.active[k] ? 1 : 0; plate[k] = cs.role[k] === 'plate' && c.active[k] ? 1 : 0; mask[k] = src[k] | plate[k];
+    V[k] = mask[k] ? c.vol[k] : 0; rhoRes[k] = plate[k] ? RHO_GRAPHITE : p.residue_density; rg[k] = (plate[k] ? 0.5 * p.plate_pore_mm : 0.5 * p.source_grain_mm) * 1e-3;
+    NSiC[k] = src[k] ? (1 - e0) * V[k] * RHO_SIC / M_SIC : 0; NC[k] = plate[k] ? (1 - ep) * V[k] * RHO_GRAPHITE / M_C : 0;
+  }
+  const B = { p, src, plate, mask, V, rhoRes, rg, NSiC, NC, NSi, NSiC0: Float64Array.from(NSiC), NC0: Float64Array.from(NC), recryst: 0, sublimed: 0 };
+  B.fractions = function () {
+    const fs = new Float64Array(N), fr = new Float64Array(N), e = new Float64Array(N);
+    for (let k = 0; k < N; k++) { if (!mask[k]) { e[k] = 1; continue; } fs[k] = NSiC[k] * M_SIC / RHO_SIC / V[k]; fr[k] = NC[k] * M_C / rhoRes[k] / V[k]; e[k] = Math.min(0.98, Math.max(0.02, 1 - fs[k] - fr[k])); }
+    return [fs, fr, e];
+  };
+  B.exchangeArea = function () {
+    const [fs, fr, e] = B.fractions(), as = new Float64Array(N), ad = new Float64Array(N), den = Math.max(e0 - p.pore_close, 1e-6);
+    for (let k = 0; k < N; k++) { const kk = p.source_area_factor * 3 / rg[k], op = Math.min(1, Math.max(0, (e[k] - p.pore_close) / den)); as[k] = kk * fs[k] * op; ad[k] = kk * (fs[k] + fr[k]) * op; }
+    return [as, ad];
+  };
+  B.hasCarbon = k => mask[k] && NC[k] > 1e-9 * Math.max(B.NSiC0[k], B.NC0[k]) + 1e-30;
+  B.graphitized = function () { const [fs, fr] = B.fractions(), g = new Float64Array(N); for (let k = 0; k < N; k++) { const t = fs[k] + fr[k]; g[k] = mask[k] && t > 0 ? fr[k] / Math.max(t, 1e-30) : 0; } return g; };
+  B.conductivity = function (k, T, kSiC, kAr, kGr, fr3) {   // mixture conductivity of one bed cell
+    const [fs, fr, e] = fr3, rad = 8 / 3 * 0.9 * SIG * T * T * T * 2 * rg[k], kRes = plate[k] ? 0.45 * kGr / 0.6 : p.residue_k;
+    return fs[k] * kSiC + fr[k] * kRes + e[k] * (kAr + rad);
+  };
+  B.update = function (siOut, cOut, dt) {
+    if (dt <= 0) return;
+    for (let k = 0; k < N; k++) {
+      const siT = NSiC[k] + NSi[k], cT = NSiC[k] + NC[k], dsi = -siOut[k] * dt, dc = -cOut[k] * dt; let f = 1;
+      if (dsi < 0 && siT + dsi < 0) f = Math.min(f, siT / Math.max(-dsi, 1e-300));
+      if (dc < 0 && cT + dc < 0) f = Math.min(f, cT / Math.max(-dc, 1e-300));
+      const siN = Math.max(siT + f * dsi, 0), cN = Math.max(cT + f * dc, 0), sN = Math.min(siN, cN);
+      if (src[k]) { const dS = sN - NSiC[k]; if (dS < 0) B.sublimed -= dS; else B.recryst += dS; }
+      if (mask[k]) { NSiC[k] = sN; NC[k] = cN - sN; NSi[k] = siN - sN; } else { NSiC[k] = 0; NC[k] = 0; NSi[k] = 0; }
+    }
+  };
+  B.stats = function () {
+    let m0 = 0, ms = 0, mc = 0, Vs = 0, gv = 0, g50 = 0, emin = Infinity, csmax = -Infinity, sil = 0; const g = B.graphitized(), [fs, , e] = B.fractions();
+    for (let k = 0; k < N; k++) { if (!src[k]) continue; m0 += B.NSiC0[k]; ms += NSiC[k]; mc += NC[k]; Vs += V[k]; gv += g[k] * V[k]; if (g[k] > 0.5) g50 += V[k]; emin = Math.min(emin, e[k]); sil += NSi[k];
+      const siT = NSiC[k] + NSi[k]; if (siT > 0.01 * B.NSiC0[k]) csmax = Math.max(csmax, (NSiC[k] + NC[k]) / Math.max(siT, 1e-30)); }
+    m0 *= M_SIC; ms *= M_SIC; mc *= M_C;
+    const out = { source_SiC_left_frac: m0 > 0 ? ms / m0 : 0, source_graphitized_frac: gv / Math.max(Vs, 1e-30), source_graphitized_vol_frac_gt50: g50 / Math.max(Vs, 1e-30),
+      source_carbon_g: mc * 1e3, source_SiC_g: ms * 1e3, source_utilization: m0 > 0 ? (B.sublimed - B.recryst) * M_SIC / m0 : 0, source_recryst_g: B.recryst * M_SIC * 1e3,
+      source_porosity_min: Number.isFinite(emin) ? emin : 0, source_C_Si_max: Number.isFinite(csmax) ? csmax : 1, source_Si_liquid_g: sil * 28.0855e-3 * 1e3 };
+    let Vp = 0, sp = 0, epv = 0; for (let k = 0; k < N; k++) if (plate[k]) { Vp += V[k]; sp += fs[k] * V[k]; epv += e[k] * V[k]; }
+    if (Vp > 0) { out.plate_SiC_frac = sp / Vp; out.plate_porosity = epv / Vp; }
+    return out;
+  };
+  B.snapshot = function () {
+    const [, , e] = B.fractions(), g = B.graphitized(), NR = c.NR, out = { j: [], i: [], graphitized: [], porosity: [], dSiC: [], C_Si: [], plate: [] }, r4 = v => Math.round(v * 1e4) / 1e4;
+    for (let k = 0; k < N; k++) { if (!mask[k]) continue; const siT = NSiC[k] + NSi[k];
+      out.j.push((k / NR) | 0); out.i.push(k % NR); out.graphitized.push(r4(g[k])); out.porosity.push(r4(e[k]));
+      out.dSiC.push(r4(src[k] && B.NSiC0[k] > 0 ? NSiC[k] / Math.max(B.NSiC0[k], 1e-30) - 1 : 0)); out.C_Si.push(Math.round(Math.min(siT > 1e-30 ? (NSiC[k] + NC[k]) / siT : 0, 99) * 1e3) / 1e3); out.plate.push(plate[k]); }
+    return out;
+  };
+  return B;
+}
+
+// parasitic polycrystal: siliconization dose → passivation, nucleation gate, stoichiometric growth, cell filling
+function createPoly(F, edgeWindow = 10) {
+  const c = F.case, cs = F.cs, NR = c.NR, d0 = ((F.spec.process || {}).wall_passivation_um ?? 30) * 1e-6;
+  F._polyNucleated = new Set(); F._polyActive = new Set(); F._wallDose = new Map();
+  const P = { H: new Map(), h: new Map(), gasOf: new Map(), vol: 0, cells: [], first: null, zoneH: { seed_edge: 0, walls: 0 }, zoneA: { seed_edge: 0, walls: 0 } };
+  const zone = (r, z, fe) => Math.hypot(r - fe[0], z - fe[1]) <= edgeWindow ? 'seed_edge' : 'walls';
+  P.step = function (tr, dt, tH, fe) {
+    const nuc = F._polyNucleated, act = F._polyActive, dose = F._wallDose;
+    for (const w of tr.walls) {
+      if (w.J_Si > 0) dose.set(w.key, (dose.get(w.key) || 0) + w.J_Si * dt);
+      if (nuc.has(w.key)) { if (w.sigma > 0) act.add(w.key); continue; }   // bare again after etching: regrows once supersaturated
+      if (!w.cavity) continue;
+      const k = w.key; P.H.set(k, (P.H.get(k) || 0) + NU.edgeRate(1 + w.sigma, w.T_K) * dt);
+      const sil = (dose.get(k) || 0) * M_SIC / RHO_SIC >= d0;
+      if (P.H.get(k) * w.area_m2 >= 1 || (sil && w.sigma > 0)) { nuc.add(k); act.add(k); if (P.first === null) P.first = tH; }
+    }
+    let changed = false; const zv = { seed_edge: 0, walls: 0 }, za = { seed_edge: 0, walls: 0 }, cellV = new Map(); let live = 0;
+    for (const p of tr.poly) {   // deposit volume growing into each gas cell (all its faces)
+      const k = p.key, gk = p.gas[0] * NR + p.gas[1]; let hn;
+      if (nuc.has(k)) { hn = Math.max(0, (P.h.get(k) || 0) + p.rate_m_s * dt); if (hn <= 0 && p.rate_m_s <= 0) act.delete(k); }   // film on graphite
+      else { const size = +k.split(',')[2] <= 1 ? c.dr[p.gas[1]] : c.dz[p.gas[0]]; hn = Math.max(-size, (P.h.get(k) || 0) + p.rate_m_s * dt); }   // face of a filled cell
+      const v = hn * p.area_m2;
+      P.h.set(k, hn); P.gasOf.set(k, gk); cellV.set(gk, (cellV.get(gk) || 0) + v); live += v;
+      const zn = zone(p.r_mm, p.z_mm, fe); zv[zn] += v; za[zn] += p.area_m2;
+    }
+    for (const [gk, v] of cellV) {   // a gas cell fills once its deposits reach its volume
+      if (v >= c.vol[gk] && cs.role[gk] === 'growth_cavity' && c.gas[gk]) { cs.material[gk] = 'sic_poly'; cs.role[gk] = 'poly'; live -= v;
+        for (const [kk, gg] of [...P.gasOf]) if (gg === gk) { P.h.delete(kk); P.gasOf.delete(kk); }
+        P.cells.push([(gk / NR) | 0, gk % NR, Math.round(tH * 1e3) / 1e3]); changed = true; }
+    }
+    let filled = 0; for (const [j, i] of P.cells) { zv[zone(c.rc[i] * 1e3, c.zc[j] * 1e3, fe)] += c.vol[j * NR + i]; filled += c.vol[j * NR + i]; }
+    P.vol = filled + live;
+    for (const zn of Object.keys(zv)) { P.zoneH[zn] = za[zn] > 0 ? zv[zn] / za[zn] : 0; P.zoneA[zn] = za[zn]; }
+    if (changed) F.geometryChanged();
+    return changed;
+  };
+  P.stats = () => ({ poly_mass_g: P.vol * RHO_SIC * 1e3, poly_cells: P.cells.length, poly_faces_nucleated: F._polyNucleated.size, poly_first_nucleation_h: P.first,
+    poly_seed_edge_mm: P.zoneH.seed_edge * 1e3, poly_walls_mm: P.zoneH.walls * 1e3, poly_seed_edge_area_cm2: P.zoneA.seed_edge * 1e4, poly_walls_area_cm2: P.zoneA.walls * 1e4 });
+  P.snapshot = function () { const faces = []; for (const [k, h] of P.h) { if (h <= 0) continue; const [a, b, d] = k.split(',').map(Number); faces.push([a, b, d, Math.round(h * 1e7) / 1e4]); } return { faces, cells: P.cells.map(([j, i]) => [j, i]) }; };
+  return P;
+}
+
+const API = { BED_DEFAULTS, bedParams, addPorousPlate, createBed, createPoly, M_SIC, RHO_SIC };
+if (isNode) module.exports = API; else root.SiCBed = API;
+})(typeof self !== 'undefined' ? self : this);
+
 // SiC Growth Studio — induction heating + transient furnace heat transfer on any resolved furnace.
 // Port of sic_pvt/reactor/{induction,thermal}.py. Linear algebra: banded complex LDLᵀ (induction) and
 // PCG with a lagged banded-Cholesky preconditioner (heat), both on the structured r–z grid.
@@ -1891,6 +2316,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 const PH = (typeof module !== 'undefined' && module.exports) ? require('./physics.js') : root.SiCPhys;
 const GE = (typeof module !== 'undefined' && module.exports) ? require('./geometry.js') : root.SiCGeom;
 const RA = (typeof module !== 'undefined' && module.exports) ? require('./radiation.js') : root.SiCRad;
+const BD = (typeof module !== 'undefined' && module.exports) ? require('./bed.js') : root.SiCBed;
 const { SIG, MATERIALS } = PH;
 const MU0 = 4e-7 * Math.PI;
 
@@ -2093,6 +2519,7 @@ function pyrometers(c) {
 // ------------------------------------------------------------------ furnace
 function createFurnace(spec, cs) {
   const c = createCase(spec, cs), N = c.N, NR = c.NR, W = NR;
+  if (BD.addPorousPlate(spec, c, cs)) c.refresh();   // Chen 2026 porous graphite plate over the source
   const coil = spec.coil || {}, b = spec.boundary || {}, ag = spec.ageing || {}, ctl = spec.control || {};
   const F = { spec, cs, case: c, opt: Object.assign({}, PH.THERMAL_DEFAULTS, spec.thermal || {}), freq: coil.frequency_hz ?? 1e4, Pmax: coil.max_power_W ?? 49500, eff: coil.efficiency ?? 0.58, shift: coil.shift_mm ?? 0,
     Tamb: b.T_ambient_K ?? 300, Tcold: b.T_cold_K ?? 300, hContact: b.contact_htc ?? 500, hConvAtm: b.convection_htc_atm ?? 2, degRate: ag.rate_per_h ?? 0.07, degMax: ag.max ?? 1 };
@@ -2118,6 +2545,13 @@ function createFurnace(spec, cs) {
       if (m === 'graphite_felt' || m === 'rigid_felt') { kr[k] *= o.felt_anisotropy_r; kz[k] *= o.felt_anisotropy_z; }
       if (c.gas[k] && !c.s2sCav[k]) { const rad = 4 * SIG * t * t * t * fe; kr[k] += rad * c.Lr[k]; kz[k] += rad * c.Lz[k]; }
       C[k] = MATERIALS[m].rho * PH.heatCapacity(m, t) * c.vol[k];
+    }
+    const bed = F.bed;   // reacting source / plate: conductivity and density from the current composition
+    if (bed && bed.mask.length === N) {
+      const fr3 = bed.fractions();
+      for (let k = 0; k < N; k++) { if (!bed.mask[k] || !c.active[k]) continue; const t = T[k], kb = bed.conductivity(k, t, PH.kSiC(t), PH.kAr(t), PH.kGraph(t), fr3);
+        kr[k] = kb; kz[k] = kb; if (cs.material[k] === 'graphite_felt' || cs.material[k] === 'rigid_felt') { kr[k] *= F.opt.felt_anisotropy_r; kz[k] *= F.opt.felt_anisotropy_z; }
+        C[k] = (fr3[0][k] * 3210 + fr3[1][k] * bed.rhoRes[k]) * PH.heatCapacity(cs.material[k], t) * c.vol[k]; }
     }
   }
   function assemble(dt) {
@@ -2227,106 +2661,6 @@ const API = { RECIPE_DEFAULTS, recipeAt, recipeDuration, recipeGrowthStart, outp
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCFurnace = API;
 })(typeof self !== 'undefined' ? self : this);
 
-// SiC Growth Studio: wafer-resolved 2D-nucleation risk. Line-for-line port of sic_pvt/reactor/nucleation_map.py
-// (local vicinal angle, Brice-type lagging facet, spiral-spaced facet terraces, (r, φ) polytype hazard,
-// facet nucleation margin, Yang-type seed-edge guardrail).
-(function (root) {
-'use strict';
-const isNode = typeof module !== 'undefined' && module.exports;
-const PH = isNode ? require('./physics.js') : root.SiCPhys;
-const BL = 1.0053e-9 / 4, KB = 1.380649e-23, VSIC = 40.0962e-3 / 3210.0 / 6.02214076e23;
-const EDGE_J0 = 1e30, EDGE_ONSET_S = 1.43, EDGE_ONSET_T = 2700.0, EDGE_ONSET_J = 1 / 3600;
-const EDGE_FG3 = (() => { const kT = KB * EDGE_ONSET_T, n = Math.log(EDGE_J0 / EDGE_ONSET_J); return n * 3 * kT ** 3 * Math.log(EDGE_ONSET_S) ** 2 / (16 * Math.PI * VSIC ** 2); })();
-const omega = p => p.a * p.a * Math.sqrt(3) / 2;
-
-function edgeRate(S, T) {
-  if (!(S > 1)) return 0;
-  const kT = KB * T, lnS = Math.log(Math.max(S, 1 + 1e-12)), dg = 16 * Math.PI * EDGE_FG3 * VSIC ** 2 / (3 * kT * kT * lnS * lnS);
-  return EDGE_J0 * Math.exp(-Math.min(dg / kT, 700));
-}
-const phiGrid = n => Array.from({ length: n }, (_, k) => (k + 0.5) * 2 * Math.PI / n);
-// numpy.gradient(h, r): second order inside (non-uniform), first order at the ends
-function frontSlope(r, h) {
-  const n = r.length, g = new Array(n).fill(0); if (n < 2) return g;
-  g[0] = (h[1] - h[0]) / (r[1] - r[0]); g[n - 1] = (h[n - 1] - h[n - 2]) / (r[n - 1] - r[n - 2]);
-  for (let i = 1; i < n - 1; i++) { const hs = r[i] - r[i - 1], hd = r[i + 1] - r[i]; g[i] = (hs * hs * h[i + 1] + (hd * hd - hs * hs) * h[i] - hd * hd * h[i - 1]) / (hs * hd * (hd + hs)); }
-  return g;
-}
-function spiralSpacing(sig, T, p) { const dmu = KB * T * Math.log1p(Math.max(sig, -0.999999)); return dmu > 0 ? 19 * PH.beta(p, T) * omega(p) / dmu : Infinity; }
-const sigma1 = (T, p) => 19 * PH.beta(p, T) * omega(p) / (2 * PH.xsAt(p, T) * KB * T);
-function facetSigma(sig, T, p) { const s = Math.max(sig, 0), s1 = sigma1(T, p); return s < s1 ? Math.sqrt(s * s1) : s; }
-
-function terraceMap(r, h, sigIn, T, offcut, p, nPhi = 36, tsd = 1e3, Rseed = null, gT = 2, dsdT = 0.01) {
-  const n = r.length, sig = sigIn.map(v => Math.max(v, 0)), s = frontSlope(r, h), t0 = Math.tan(offcut * Math.PI / 180), ph = phiGrid(nPhi);
-  const tl = [], hc = []; let hmax = -Infinity, hmin = Infinity;
-  for (let i = 0; i < n; i++) { const a = [], b = []; for (let k = 0; k < nPhi; k++) { const c = Math.cos(ph[k]), sn = Math.sin(ph[k]); a.push(Math.sqrt((t0 - s[i] * c) ** 2 + (s[i] * sn) ** 2)); const v = h[i] - t0 * r[i] * c; b.push(v); hmax = Math.max(hmax, v); hmin = Math.min(hmin, v); } tl.push(a); hc.push(b); }
-  const sf = sig.map((v, i) => facetSigma(v, T[i], p));
-  const dsf = n && sig[0] > 1e-4 ? sf[0] - sig[0] : 0;
-  const delta = dsf > 0 ? dsf / Math.max(dsdT * Math.max(gT, 1e-3), 1e-9) : 0;
-  const facet = hc.map(row => row.map(v => delta > 0 && hmax - hmin > 0 && v >= hmax - delta));
-  const R = Rseed != null ? Rseed : (n > 1 ? r[n - 1] + 0.5 * (r[n - 1] - r[n - 2]) : 1);
-  const edges = [0]; for (let i = 1; i < n; i++) edges.push(0.5 * (r[i] + r[i - 1])); edges.push(R);
-  const dA = []; for (let i = 0; i < n; i++) { const v = Math.PI * ((edges[i + 1] * 1e-3) ** 2 - (edges[i] * 1e-3) ** 2) / nPhi; dA.push(new Array(nPhi).fill(v)); }
-  let aF = 0; for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) aF += dA[i][k];
-  const nT = aF * tsd * 1e4, L = [], sigMap = [];
-  for (let i = 0; i < n; i++) { const lam = spiralSpacing(sf[i], T[i], p), Lr = [], sr = [];
-    for (let k = 0; k < nPhi; k++) { const Lv = tl[i][k] > 0 ? BL / tl[i][k] : Infinity; let v = facet[i][k] ? lam : Lv; if (nT > 0 && nT < 1 && facet[i][k]) v = Math.sqrt(aF / Math.PI); Lr.push(Math.min(v, 1e-3)); sr.push(facet[i][k] ? sf[i] : sig[i]); }
-    L.push(Lr); sigMap.push(sr); }
-  let cx = NaN, cy = NaN;
-  if (aF > 0) { let sx = 0, sy = 0, sw = 0; for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) { sx += r[i] * Math.cos(ph[k]) * dA[i][k]; sy += r[i] * Math.sin(ph[k]) * dA[i][k]; sw += dA[i][k]; } cx = sx / sw; cy = sy / sw; }
-  let smax = 0; for (const v of s) smax = Math.max(smax, Math.abs(v));
-  const stats = { facet_area_mm2: aF * 1e6, facet_diameter_mm: 2 * Math.sqrt(aF / Math.PI) * 1e3, facet_center_mm: [cx, cy], facet_tsd_count: nT, facet_lag_mm: delta,
-    sigma_facet: n ? sf[0] : 0, grad_T_K_mm: gT, max_front_slope_deg: n ? Math.atan(smax) * 180 / Math.PI : 0 };
-  return { L, tl, facet, dA, sigMap, stats };
-}
-
-function createNucleationMap(p, offcut, polys = ['4H', '6H', '3C'], nPhi = 36, tsd = 1e3, edgeWindow = 10) {
-  const M = { H: null, Hf: Object.fromEntries(polys.map(a => [a, 0])), Hs: {}, r: null, dA: null, seen: null, hist: [], marginMax: {},
-    edge: { S_max: 1, T_at_S_max: null, where: null, expected_edge_nuclei: 0, hours_above_onset: 0 } };
-  M.step = function (t, dt, stage, r, h, sigIn, T, Rseed, walls, frontEdge, gT = 2, dsdT = 0.01) {
-    const sig = sigIn.map(v => Math.max(v, 0)), tm = terraceMap(r, h, sig, T, offcut, p, nPhi, tsd, Rseed, gT, dsdT), { L, facet, dA, sigMap, stats } = tm, n = r.length;
-    if (!M.H || M.H[polys[0]].length !== n) { M.H = Object.fromEntries(polys.map(a => [a, Array.from({ length: n }, () => new Array(nPhi).fill(0))])); M.seen = Array.from({ length: n }, () => new Array(nPhi).fill(false)); }
-    const nucl = Object.fromEntries(polys.map(a => [a, 0])); let sFac = 0, Lmin = Infinity, Lmax = -Infinity, Lc = 0;
-    for (let i = 0; i < n; i++) for (let k = 0; k < nPhi; k++) {
-      const lk = PH.localKinetics(sigMap[i][k], T[i], L[i][k], p, polys);
-      for (const a of polys) { const inc = lk.rates[a] * dt; M.H[a][i][k] += inc; nucl[a] += inc * dA[i][k]; if (facet[i][k]) M.Hf[a] += inc * dA[i][k]; }
-      if (facet[i][k]) { sFac = Math.max(sFac, lk.smax); M.seen[i][k] = true; }
-      Lmin = Math.min(Lmin, L[i][k]); Lmax = Math.max(Lmax, L[i][k]); if (i === 0) Lc += L[i][k] / nPhi;
-    }
-    M.Hs[stage] = (M.Hs[stage] || 0) + polys.reduce((s, a) => s + nucl[a], 0);
-    M.r = r; M.dA = dA;
-    Object.assign(stats, { t_h: t, L_center_nm: Lc * 1e9, L_min_nm: Lmin * 1e9, L_max_nm: Lmax * 1e9, sigma_s_max_facet: sFac });
-    const margin = {};
-    if (stats.facet_area_mm2 > 0 && stats.sigma_facet > 0) {
-      let fi = -1, fk = -1; for (let i = 0; i < n && fi < 0; i++) for (let k = 0; k < nPhi; k++) if (facet[i][k]) { fi = i; fk = k; break; }
-      const target = 1 / Math.max(stats.facet_area_mm2 * 1e-6, 1e-8) / 3600;
-      for (const a of polys) { const so = PH.onsetSigma(T[fi], L[fi][fk], p, target, a); margin[a] = isFinite(so) && so > 0 ? stats.sigma_facet / so : 0; M.marginMax[a] = Math.max(M.marginMax[a] || 0, margin[a]); }
-    }
-    stats.nucleation_margin = margin;
-    M.hist.push(stats);
-    const edgeNow = walls && walls.length ? M.edgeStep(walls, frontEdge, dt) : null;
-    return { stats, edgeNow, L, facet, sigMap };
-  };
-  M.edgeStep = function (walls, [re, ze], dt) {
-    const near = walls.filter(w => Math.hypot(w.r_mm - re, w.z_mm - ze) <= edgeWindow); if (!near.length) return null;
-    let k = 0, Jk = 0; for (let q = 0; q < near.length; q++) { const S = 1 + near[q].sigma, J = edgeRate(S, near[q].T_K); M.edge.expected_edge_nuclei += J * near[q].area_m2 * dt; if (S > 1 + near[k].sigma) k = q; }
-    const Sk = 1 + near[k].sigma; Jk = edgeRate(Sk, near[k].T_K);
-    if (Sk > M.edge.S_max) Object.assign(M.edge, { S_max: Sk, T_at_S_max: near[k].T_K, where: [near[k].r_mm, near[k].z_mm] });
-    if (Sk >= EDGE_ONSET_S) M.edge.hours_above_onset += dt / 3600;
-    return { S_max: Sk, T_K: near[k].T_K, r_mm: near[k].r_mm, z_mm: near[k].z_mm, J_m2_s: Jk };
-  };
-  M.result = function () {
-    if (!M.H) return { r_mm: [], phi_deg: [], hazard_per_m2: {}, expected_nuclei: {}, facet_nuclei: {}, by_stage: {}, margin_max: {}, facet_mask: [], facet_history: [], edge: M.edge };
-    const exp = {}; for (const a of polys) { let s = 0; for (let i = 0; i < M.r.length; i++) for (let k = 0; k < nPhi; k++) s += M.H[a][i][k] * M.dA[i][k]; exp[a] = s; }
-    return { r_mm: M.r, phi_deg: phiGrid(nPhi).map(v => v * 180 / Math.PI), hazard_per_m2: M.H, expected_nuclei: exp, facet_nuclei: Object.assign({}, M.Hf), by_stage: Object.assign({}, M.Hs),
-      margin_max: Object.assign({}, M.marginMax), facet_mask: M.seen.map(row => row.map(v => +v)), facet_history: M.hist, edge: M.edge, edge_onset_S: EDGE_ONSET_S, edge_gamma_eff_J_m2: Math.cbrt(EDGE_FG3) };
-  };
-  return M;
-}
-const API = { BL, EDGE_ONSET_S, edgeRate, frontSlope, phiGrid, spiralSpacing, sigma1, facetSigma, terraceMap, createNucleationMap };
-if (isNode) module.exports = API; else root.SiCNucl = API;
-})(typeof self !== 'undefined' ? self : this);
-
 // SiC Growth Studio — vapour transport, boule growth and the end-to-end run (port of reactor/transport.py + pipeline.py).
 (function (root) {
 'use strict';
@@ -2335,6 +2669,7 @@ const PH = isNode ? require('./physics.js') : root.SiCPhys;
 const GE = isNode ? require('./geometry.js') : root.SiCGeom;
 const FU = isNode ? require('./furnace.js') : root.SiCFurnace;
 const NU = isNode ? require('./nucleation.js') : root.SiCNucl;
+const BD = isNode ? require('./bed.js') : root.SiCBed;
 const SPECIES = ['Si', 'Si2C', 'SiC2'], M_SIC = 40.0962e-3, RHO_SIC = 3210, BL = 2.51325e-10, POLYS = ['4H', '6H', '3C'];
 
 function bandChol(A, N, W) { // in-place banded Cholesky, A[k*(W+1)+(k-m)] = A_km (m<=k)
@@ -2353,61 +2688,88 @@ const SI_AT = { Si: 1, Si2C: 2, SiC2: 1 }, C_AT = { Si: 0, Si2C: 1, SiC2: 2 }, E
 const REACTIVE = new Set(['graphite', 'porous_graphite', 'graphite_felt', 'rigid_felt']);
 const pSiLiq = T => 101325 * Math.exp(-384e3 / PH.RG * (1 / T - 1 / 3538));
 function rayleighAr(Tm, dT, L, P) { const mu = 2.1e-5 * Math.pow(Tm / 300, 0.7), rho = P * 0.039948 / (PH.RG * Tm), k = 0.0177 * Math.pow(Tm / 300, 0.72); return 9.81 / Tm * dT * L ** 3 / ((mu / rho) * (k / (rho * 520))); }
-// Port of reactor/transport.py: Hertz–Knudsen coupled to Si/C activities (stoichiometric crystal faces), reactive + leaking graphite walls.
-function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
+// Port of reactor/transport.py: Hertz–Knudsen coupled to Si/C activities (stoichiometric crystal and polycrystal faces),
+// reactive + leaking + passivating graphite walls, and the porous source bed / plate as volumetric Hertz–Knudsen sinks.
+function solveTransport(F, alphaIn, maxIter = 150, tol = 3e-6) {
   const c = F.case, cs = F.cs, NR = c.NR, NZ = c.NZ, T = F.T, P = Math.max(F.pressure, 1), proc = F.spec.process || {};
   const a = alphaIn ?? proc.condensation_coefficient ?? 0.1, wallMode = proc.wall_condition || 'reactive';
   const aWall = wallMode === 'equilibrium' ? a : (proc.wall_sticking ?? 0.02), kLeak = wallMode !== 'inert' ? (proc.wall_permeance_m_s ?? 1e-3) : 0, stoich = proc.surface_model !== 'carbon_limited';
-  const cav = new Uint8Array(c.N); let any = false, i0 = NR, i1 = -1, j0 = NZ, j1 = -1;
-  for (let k = 0; k < c.N; k++) if (cs.role[k] === 'growth_cavity' && c.gas[k]) { cav[k] = 1; any = true; const j = (k / NR) | 0, i = k - j * NR; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+  const cav = new Uint8Array(c.N); let any = false;
+  for (let k = 0; k < c.N; k++) if (cs.role[k] === 'growth_cavity' && c.gas[k]) { cav[k] = 1; any = true; }
   if (!any) return null;
-  const srcCell = k => cs.role[k] === 'source' && c.active[k], xtal = k => cs.material[k] === 'sic_crystal' && c.active[k], wallOk = k => c.active[k] && !cav[k] && !srcCell(k) && !xtal(k) && REACTIVE.has(cs.material[k]);
-  // faces in the Python order: direction blocks e, w, n, s; within each, cavity cells in row-major order
+  if (!F.bed || F.bed.mask.length !== c.N) F.bed = BD.createBed(F);
+  const bed = F.bed, dom = new Uint8Array(c.N); let i0 = NR, i1 = -1, j0 = NZ, j1 = -1;
+  for (let k = 0; k < c.N; k++) if (cav[k] || (bed.mask[k] && c.active[k])) { dom[k] = 1; const j = (k / NR) | 0, i = k - j * NR; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+  const xtal = k => cs.material[k] === 'sic_crystal' && c.active[k], polyCell = k => cs.role[k] === 'poly' && c.active[k];
+  const wallOk = k => c.active[k] && !dom[k] && !xtal(k) && !polyCell(k) && REACTIVE.has(cs.material[k]);
+  const nucleated = new Set([...(F._polyNucleated || [])].filter(k => F._polyActive && F._polyActive.has(k))), dose = F._wallDose || new Map(), d0 = (proc.wall_passivation_um ?? 30) * 1e-6;
+  // faces in the Python order: direction blocks e, w, n, s; within each, domain cells in row-major order
   const faces = [];
   for (const [dj, di, d] of [[0, 1, 0], [0, -1, 1], [1, 0, 2], [-1, 0, 3]])
-    for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) { const k = j * NR + i; if (!cav[k]) continue; const jj = j + dj, ii = i + di; if (jj < 0 || jj >= NZ || ii < 0 || ii >= NR) continue; const kk = jj * NR + ii; if (cav[kk]) continue;
-      const kind = srcCell(kk) ? 0 : xtal(kk) ? 1 : wallOk(kk) ? 2 : -1; if (kind < 0 || (kind === 2 && wallMode === 'inert')) continue;
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) { const k = j * NR + i; if (!dom[k]) continue; const jj = j + dj, ii = i + di; if (jj < 0 || jj >= NZ || ii < 0 || ii >= NR) continue; const kk = jj * NR + ii; if (dom[kk]) continue;
+      let kind = xtal(kk) ? 1 : polyCell(kk) ? 3 : wallOk(kk) ? 2 : -1; const key = `${jj},${ii},${d}`;
+      if (kind === 2 && cav[k] && nucleated.has(key)) kind = 3;
+      if (kind < 0 || (kind === 2 && wallMode === 'inert')) continue;
       const area = d <= 1 ? 2 * Math.PI * (d === 0 ? c.rf[i + 1] : c.rf[i]) * c.dz[j] : Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2), half = d <= 1 ? c.dr[i] / 2 : c.dz[j] / 2, Ts = T[kk], pe = PH.peq(Ts);
-      const f = { k, j, i, d, kind, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: kind === 1 ? pe.Si / pSiLiq(Ts) : 1, aC: 1, xW: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
-      SPECIES.forEach((s, q) => { const kHK = 1 / Math.sqrt(2 * Math.PI * PH.MOLAR[s] * PH.RG * Ts); f.GR[q] = (kind === 2 ? aWall : a) * kHK; f.GL[q] = kind === 2 ? kLeak / (PH.RG * Ts) : 0; });
+      const isX = kind === 1 || kind === 3, pas = kind === 2 && d0 > 0 ? 1 / (1 + (dose.get(key) || 0) * M_SIC / RHO_SIC / d0) : 1;
+      const f = { k, j, i, d, kind, key, isX, area, half, Ts, peq: SPECIES.map(s => pe[s]), aCmin: isX ? pe.Si / pSiLiq(Ts) : 1, aC: 1, xW: 1, GR: [], GL: [], gi: [0, 0, 0], pc: [0, 0, 0] };
+      SPECIES.forEach((s, q) => { const kHK = 1 / Math.sqrt(2 * Math.PI * PH.MOLAR[s] * PH.RG * Ts); f.GR[q] = (kind === 2 ? aWall * pas : a) * kHK; f.GL[q] = kind === 2 ? kLeak / (PH.RG * Ts) : 0; });
       faces.push(f); }
-  const xEq = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (cav[k]) { const pe = PH.peq(T[k]); xEq[k] = Math.min(0.9, Math.max(0, (pe.Si + pe.Si2C + pe.SiC2) / P)); }
-  let xv = Float64Array.from(xEq); const st = F._transportState;
-  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); const w = st.xW ? st.xW.get(`${f.j},${f.i},${f.d}`) : undefined; f.xW = Math.min(1, Math.max(1e-12, w ?? 1)); } for (let k = 0; k < c.N; k++) if (cav[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
+  // porous bed: Bruggeman diffusivity and Hertz–Knudsen exchange with the grains (Chen 2026 ESI eqs 2-6)
+  const [, , epsB] = bed.fractions(), [aSub, aDep] = bed.exchangeArea(), cells = [];
+  const st = F._transportState, prevB = st && st.aCB ? st.aCB : new Map();
+  for (let k = 0; k < c.N; k++) { if (!(bed.mask[k] && c.active[k])) continue; const Tb = T[k], pe = PH.peq(Tb), hasC = bed.hasCarbon(k), aCmin = pe.Si / pSiLiq(Tb), j = (k / NR) | 0, i = k - j * NR;
+    const b = { k, j, i, Tb, peq: SPECIES.map(s => pe[s]), KB0: SPECIES.map(s => bed.p.source_sticking * c.vol[k] / Math.sqrt(2 * Math.PI * PH.MOLAR[s] * PH.RG * Tb)), hasC, aCmin, PB: SPECIES.map(s => pe[s]) };
+    b.KB = b.KB0.map(v => v * aSub[k]); b.aC = hasC ? 1 : Math.min(1, Math.max(aCmin, prevB.get(`${j},${i}`) ?? 1)); cells.push(b); }
+  const porf = k => bed.mask[k] && c.active[k] ? Math.max(epsB[k], bed.p.pore_close) ** 1.5 : 1;
+  const xEq = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (dom[k]) { const pe = PH.peq(T[k]); xEq[k] = Math.min(0.9, Math.max(0, (pe.Si + pe.Si2C + pe.SiC2) / P)); }
+  let xv = Float64Array.from(xEq);
+  if (st && st.xv.length === c.N) { for (const f of faces) { const v = st.aC.get(`${f.j},${f.i},${f.d}`); f.aC = Math.min(1, Math.max(f.aCmin, v ?? 1)); const w = st.xW ? st.xW.get(`${f.j},${f.i},${f.d}`) : undefined; f.xW = Math.min(1, Math.max(1e-12, w ?? 1)); } for (let k = 0; k < c.N; k++) if (dom[k] && st.xv[k] > 0) xv[k] = Math.min(0.9, Math.max(0, st.xv[k] * Math.min(1, st.P / P))); }
   const nr = i1 - i0 + 1, nz = j1 - j0 + 1, n = nr * nz, W = nr, sub = (j, i) => (j - j0) * nr + (i - i0);
+  const pstar = (f, q, s) => f.peq[q] * (f.isX ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1);
   const p = {}; let it = 0;
   const solveSpecies = () => SPECIES.forEach((s, q) => {
-      const g = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (cav[k]) g[k] = PH.diffAr(s, T[k], P, proc.diffusivity) / Math.max(1e-3, 1 - xv[k]) / (PH.RG * T[k]);
+      const g = new Float64Array(c.N); for (let k = 0; k < c.N; k++) if (dom[k]) g[k] = porf(k) * PH.diffAr(s, T[k], P, proc.diffusivity) / Math.max(1e-3, 1 - xv[k]) / (PH.RG * T[k]);
       const A = new Float64Array(n * (W + 1)), rhs = new Float64Array(n);
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NR + i, u = sub(j, i); if (!cav[k]) { A[u * (W + 1)] = 1; continue; }
-        if (i < i1 && cav[k + 1]) { const G = 2 * Math.PI * c.rf[i + 1] * c.dz[j] / (c.dr[i] / (2 * g[k]) + c.dr[i + 1] / (2 * g[k + 1])); A[u * (W + 1)] += G; A[(u + 1) * (W + 1)] += G; A[(u + 1) * (W + 1) + 1] -= G; }
-        if (j < j1 && cav[k + NR]) { const G = Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2) / (c.dz[j] / (2 * g[k]) + c.dz[j + 1] / (2 * g[k + NR])); A[u * (W + 1)] += G; A[(u + nr) * (W + 1)] += G; A[(u + nr) * (W + 1) + nr] -= G; } }
-      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * ps / den; }
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NR + i, u = sub(j, i); if (!dom[k]) { A[u * (W + 1)] = 1; continue; }
+        if (i < i1 && dom[k + 1]) { const G = 2 * Math.PI * c.rf[i + 1] * c.dz[j] / (c.dr[i] / (2 * g[k]) + c.dr[i + 1] / (2 * g[k + 1])); A[u * (W + 1)] += G; A[(u + 1) * (W + 1)] += G; A[(u + 1) * (W + 1) + 1] -= G; }
+        if (j < j1 && dom[k + NR]) { const G = Math.PI * (c.rf[i + 1] ** 2 - c.rf[i] ** 2) / (c.dz[j] / (2 * g[k]) + c.dz[j + 1] / (2 * g[k + NR])); A[u * (W + 1)] += G; A[(u + nr) * (W + 1)] += G; A[(u + nr) * (W + 1) + nr] -= G; } }
+      for (const f of faces) { const gi = g[f.k] / f.half, GR = f.GR[q], GL = f.GL[q], den = gi + GR + GL, u = sub(f.j, f.i); f.gi[q] = gi; A[u * (W + 1)] += f.area * gi * (GR + GL) / den; rhs[u] += f.area * gi * GR * pstar(f, q, s) / den; }
+      for (const b of cells) { const u = sub(b.j, b.i); A[u * (W + 1)] += b.KB[q]; rhs[u] += b.KB[q] * b.peq[q] * b.aC ** EXPO[s]; }
       for (let u = 0; u < n; u++) A[u * (W + 1)] += 1e-30;
       bandChol(A, n, W); const x = bandSolve(A, n, W, rhs);
-      const fld = new Float64Array(c.N).fill(NaN); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (cav[j * NR + i]) fld[j * NR + i] = x[sub(j, i)];
-      p[s] = fld; for (const f of faces) f.pc[q] = fld[f.k];
+      const fld = new Float64Array(c.N).fill(NaN); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (dom[j * NR + i]) fld[j * NR + i] = x[sub(j, i)];
+      p[s] = fld; for (const f of faces) f.pc[q] = fld[f.k]; for (const b of cells) b.PB[q] = fld[b.k];
     });
   for (it = 1; it <= maxIter; it++) {
     solveSpecies();
-    let dx = 0; for (let k = 0; k < c.N; k++) if (cav[k]) { const xn = Math.min(0.9, Math.max(0, (p.Si[k] + p.Si2C[k] + p.SiC2[k]) / P)); dx = Math.max(dx, Math.abs(xn - xv[k])); xv[k] = 0.5 * xv[k] + 0.5 * xn; }
+    let dx = 0; for (let k = 0; k < c.N; k++) if (dom[k]) { const xn = Math.min(0.9, Math.max(0, (p.Si[k] + p.Si2C[k] + p.SiC2[k]) / P)); dx = Math.max(dx, Math.abs(xn - xv[k])); xv[k] = 0.5 * xv[k] + 0.5 * xn; }
+    if (cells.length && it <= 20) {   // condensing cells use the full solid area (frozen after 20 sweeps)
+      let ch = false; for (const b of cells) SPECIES.forEach((s, q) => { const v = b.KB0[q] * (b.PB[q] > b.peq[q] * b.aC ** EXPO[s] ? aDep[b.k] : aSub[b.k]); if (v !== b.KB[q]) { b.KB[q] = v; ch = true; } });
+      if (ch) dx = Math.max(dx, 1);
+    }
     let da = 0;
-    if (stoich) for (const f of faces) if (f.kind === 1) { const an = stoichAC(f), la = 0.3 * Math.log(f.aC) + 0.7 * Math.log(an); da = Math.max(da, Math.abs(la - Math.log(f.aC))); f.aC = Math.exp(la); }
+    for (const b of cells) if (!b.hasC) { const an = stoichAC({ gi: [1e30, 1e30, 1e30], GR: b.KB, pc: b.PB, peq: b.peq, aCmin: b.aCmin }), la = 0.3 * Math.log(b.aC) + 0.7 * Math.log(an); da = Math.max(da, Math.abs(la - Math.log(b.aC))); b.aC = Math.exp(la); }
+    if (stoich) for (const f of faces) if (f.isX) { const an = stoichAC(f), la = 0.3 * Math.log(f.aC) + 0.7 * Math.log(an); da = Math.max(da, Math.abs(la - Math.log(f.aC))); f.aC = Math.exp(la); }
     for (const f of faces) if (f.kind === 2) { const xn = wallXSi(f), lw = 0.3 * Math.log(f.xW) + 0.7 * Math.log(xn); da = Math.max(da, Math.abs(lw - Math.log(f.xW))); f.xW = Math.exp(lw); }
     if (it >= 3 && dx < tol && da < tol) break;
   }
   solveSpecies();   // final pass consistent with the converged a_C and x_v
-  F._transportState = { aC: new Map(faces.filter(f => f.kind === 1).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xW: new Map(faces.filter(f => f.kind === 2).map(f => [`${f.j},${f.i},${f.d}`, f.xW])), xv: Float64Array.from(xv), P };
-  const budget = { Si: { source: 0, crystal: 0, wall: 0, leak: 0 }, C: { source: 0, crystal: 0, wall: 0, leak: 0 } }, front = [], walls = [];
+  F._transportState = { aC: new Map(faces.filter(f => f.isX).map(f => [`${f.j},${f.i},${f.d}`, f.aC])), xW: new Map(faces.filter(f => f.kind === 2).map(f => [`${f.j},${f.i},${f.d}`, f.xW])), xv: Float64Array.from(xv), P, aCB: new Map(cells.map(b => [`${b.j},${b.i}`, b.aC])) };
+  const budget = { Si: { source: 0, crystal: 0, poly: 0, wall: 0, leak: 0 }, C: { source: 0, crystal: 0, poly: 0, wall: 0, leak: 0 } }, front = [], walls = [], poly = [];
+  const siOut = new Float64Array(c.N), cOut = new Float64Array(c.N);
+  for (const b of cells) { let rs = 0, rc = 0; SPECIES.forEach((s, q) => { const R = b.KB[q] * (b.peq[q] * b.aC ** EXPO[s] - b.PB[q]); rs += SI_AT[s] * R; rc += C_AT[s] * R; }); siOut[b.k] = rs; cOut[b.k] = rc; budget.Si.source += rs; budget.C.source += rc; }
   for (const f of faces) {
     const pf = {}, Jw = {}; let jsi = 0, jc = 0, lsi = 0, lc = 0;
-    SPECIES.forEach((s, q) => { const ps = f.peq[q] * (f.kind === 1 ? f.aC ** EXPO[s] : f.kind === 2 ? f.xW ** SI_AT[s] : 1), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
-    const key = f.kind === 0 ? 'source' : f.kind === 1 ? 'crystal' : 'wall', sg = f.kind === 0 ? -1 : 1;
+    SPECIES.forEach((s, q) => { const ps = pstar(f, q, s), v = (f.gi[q] * f.pc[q] + f.GR[q] * ps) / (f.gi[q] + f.GR[q] + f.GL[q]); pf[s] = v; Jw[s] = f.GR[q] * (v - ps); jsi += SI_AT[s] * Jw[s]; jc += C_AT[s] * Jw[s]; lsi += SI_AT[s] * f.GL[q] * v; lc += C_AT[s] * f.GL[q] * v; });
+    const lab = f.kind === 1 ? 'crystal' : f.kind === 3 ? 'poly' : 'wall';
+    budget.Si[lab] += jsi * f.area; budget.C[lab] += jc * f.area; if (f.kind === 2) { budget.Si.leak += lsi * f.area; budget.C.leak += lc * f.area; }
+    const sgw = Math.sqrt(Math.max(pf.Si, 0) * Math.max(pf.SiC2, 0) / (f.peq[0] * f.peq[2])) - 1;
     if (f.kind === 2) walls.push({ r_mm: (f.d === 0 ? c.rf[f.i + 1] : f.d === 1 ? c.rf[f.i] : c.rc[f.i]) * 1e3, z_mm: (f.d === 2 ? c.zf[f.j + 1] : f.d === 3 ? c.zf[f.j] : c.zc[f.j]) * 1e3, T_K: f.Ts,
-      sigma: Math.sqrt(Math.max(pf.Si, 0) * Math.max(pf.SiC2, 0) / (f.peq[0] * f.peq[2])) - 1, J_Si: jsi, area_m2: f.area });
-    budget.Si[key] += sg * jsi * f.area; budget.C[key] += sg * jc * f.area; if (f.kind === 2) { budget.Si.leak += lsi * f.area; budget.C.leak += lc * f.area; }
+      sigma: sgw, J_Si: jsi, area_m2: f.area, key: f.key, cavity: !!cav[f.k] });
+    if (f.kind === 3) poly.push({ key: f.key, gas: [f.j, f.i], T_K: f.Ts, r_mm: (f.d === 0 ? c.rf[f.i + 1] : f.d === 1 ? c.rf[f.i] : c.rc[f.i]) * 1e3, z_mm: (f.d === 2 ? c.zf[f.j + 1] : f.d === 3 ? c.zf[f.j] : c.zc[f.j]) * 1e3, J_Si: jsi, J_C: jc, area_m2: f.area, a_C: f.aC, rate_m_s: Math.min(jsi, jc) * M_SIC / RHO_SIC, sigma: sgw });
     if (f.kind === 1 && f.d === 2) {
-      const pe = { Si: f.peq[0], Si2C: f.peq[1], SiC2: f.peq[2] }, sig = Math.sqrt(Math.max(pf.Si, 0) * Math.max(pf.SiC2, 0) / (pe.Si * pe.SiC2)) - 1;
+      const pe = { Si: f.peq[0], Si2C: f.peq[1], SiC2: f.peq[2] }, sig = sgw;
       let regime = 'stoichiometric'; if (stoich && f.aC >= 1 - 1e-9 && jc > jsi * (1 + 1e-6)) regime = 'C-rich'; else if (stoich && f.aC <= f.aCmin * (1 + 1e-9) && jsi > jc * (1 + 1e-6)) regime = 'Si-rich';
       front.push({ r_mm: c.rc[f.i] * 1e3, z_mm: c.zf[f.j + 1] * 1e3, T_K: f.Ts, p_face: pf, J: Jw, J_C: jc, J_Si: jsi, sigma_v: sig, sigma_carrier: (pf.Si2C + 2 * pf.SiC2) / (pe.Si2C + 2 * pe.SiC2) - 1,
         a_C: f.aC, a_Si: f.aCmin / f.aC, C_Si_vapour: (pf.Si2C + 2 * pf.SiC2) / Math.max(pf.Si + 2 * pf.Si2C + pf.SiC2, 1e-30), regime, excess_C: Math.max(jc - jsi, 0), excess_Si: Math.max(jsi - jc, 0),
@@ -2418,7 +2780,7 @@ function solveTransport(F, alphaIn, maxIter = 80, tol = 3e-6) {
   let tmin = Infinity, tmax = -Infinity, ts = 0, nc = 0, jlo = NZ, jhi = -1; for (let k = 0; k < c.N; k++) if (cav[k]) { tmin = Math.min(tmin, T[k]); tmax = Math.max(tmax, T[k]); ts += T[k]; nc++; const j = (k / NR) | 0; jlo = Math.min(jlo, j); jhi = Math.max(jhi, j); }
   let dzm = 0; for (let j = 0; j < NZ; j++) dzm += c.dz[j]; dzm /= NZ;
   const Ra = rayleighAr(ts / nc, tmax - tmin, c.zc[jhi] - c.zc[jlo] + dzm, P);
-  return { p, front, walls, source_flux_mol_s: budget.C.source, deposit_flux_mol_s: budget.C.crystal, balance: budget, rayleigh: Ra, iterations: it };
+  return { p, front, walls, poly, bed: { si_out: siOut, c_out: cOut }, source_flux_mol_s: budget.C.source, deposit_flux_mol_s: budget.C.crystal, balance: budget, rayleigh: Ra, iterations: it };
 }
 function wallXSi(f) {   // bare graphite: zero net Si exchange; x = 1 (SiC + C) where Si would deposit
   const S_ = [1, 2, 1], Aq = [0, 1, 2].map(q => f.GR[q] * f.gi[q] * f.pc[q] / (f.gi[q] + f.GR[q] + f.GL[q])), Bq = [0, 1, 2].map(q => f.GR[q] * (f.gi[q] + f.GL[q]) * f.peq[q] / (f.gi[q] + f.GR[q] + f.GL[q]));
@@ -2448,12 +2810,14 @@ function createBoule(F) {
 
 function prepare(spec) { const cs = GE.resolve(spec, PH.MATERIALS); return { cs, F: FU.createFurnace(spec, cs) }; }
 
-function fieldSnapshot(F, tr, boule) {
+function fieldSnapshot(F, tr, boule, poly) {
   const c = F.case, T = new Float32Array(c.N), Q = new Float32Array(c.N);
   for (let k = 0; k < c.N; k++) { T[k] = (c.active[k] || c.cold[k]) ? F.T[k] : 0; Q[k] = c.active[k] ? F.P * F.ind.weights[k] / c.vol[k] : 0; }
   const s = { t_h: F.t, T_K: Array.from(T, v => Math.round(v * 10) / 10), Q_W_m3: Array.from(Q, v => Math.round(v)), power_W: F.P };
   if (boule) s.boule_mm = Array.from(boule.th, v => Math.round(v * 1e7) / 1e4);
   if (tr) { s.p_Pa = {}; for (const sp of SPECIES) s.p_Pa[sp] = Array.from(tr.p[sp], v => Number.isFinite(v) ? Math.round(v * 1000) / 1000 : 0); }
+  if (F.bed) s.bed = F.bed.snapshot();
+  if (poly) s.poly = poly.snapshot();
   return s;
 }
 function geometryPayload(F) {
@@ -2470,6 +2834,8 @@ function runCase(spec, opts = {}, onProgress) {
   const series = [], profiles = [], snaps = [], hazard = {}; let rFront = null, peak = null, lastField = -1e9;
   const chem = { aCmin: Infinity, aCmax: -Infinity, aSimax: -Infinity, hC: 0, hS: 0, siWall: 0, siLeak: 0, Ra: 0 };
   const fieldsEvery = opts.fields_every_h ?? 2;
+  const poly = BD.createPoly(F, proc.edge_window_mm ?? 10); let zSeed = 0;
+  for (let j = 0; j < F.case.NZ && !zSeed; j++) for (let i = 0; i < F.case.NR; i++) if (cs.role[j * F.case.NR + i] === 'seed') { zSeed = F.case.zf[j] * 1e3; break; }
   for (let kk = 0; kk < nOut; kk++) {
     const dtOut = (times[kk] - tPrev) * 3600; F.advance(times[kk] - tPrev, opts.dt_s ?? 180); tPrev = times[kk];
     const rc = FU.recipeAt(F.recipe, F.t), row = F.record(rc);
@@ -2479,7 +2845,7 @@ function runCase(spec, opts = {}, onProgress) {
       const fr = tr.front, dt = dtOut, sig = fr.map(f => f.sigma_v), r = fr.map(f => f.r_mm), Ts = fr.map(f => f.T_K), rate = fr.map(f => f.rate_mm_h), smax = [];
       fr.forEach((f, q) => { const lk = PH.localKinetics(Math.max(0, sig[q]), Ts[q], terrace, kin, POLYS); smax.push(lk.smax); for (const al of POLYS) { if (!hazard[al] || hazard[al].length !== fr.length) hazard[al] = new Array(fr.length).fill(0); hazard[al][q] += lk.rates[al] * dt; } });
       const hmm = fr.map(f => boule.th[f.i] * 1e3), [gT, dsdT] = frontGradients(F, fr);
-      const nst = nmap.step(F.t, dt, rc.stage, r, hmm, sig, Ts, boule.seedRadius(), tr.walls, [boule.seedRadius(), fr[fr.length - 1].z_mm], gT, dsdT), fst = nst.stats, edgeNow = nst.edgeNow;
+      const nst = nmap.step(F.t, dt, rc.stage, r, hmm, sig, Ts, boule.seedRadius(), tr.walls.concat(tr.poly), [boule.seedRadius(), fr[fr.length - 1].z_mm], gT, dsdT), fst = nst.stats, edgeNow = nst.edgeNow;
       Object.assign(row, { facet_diameter_mm: fst.facet_diameter_mm, facet_offset_mm: fst.facet_area_mm2 > 0 ? Math.hypot(fst.facet_center_mm[0], fst.facet_center_mm[1]) : 0,
         front_slope_max_deg: fst.max_front_slope_deg, facet_lag_mm: fst.facet_lag_mm, sigma_facet: fst.sigma_facet, grad_T_crystal_K_mm: fst.grad_T_K_mm,
         margin_4H: fst.nucleation_margin['4H'] || 0, margin_6H: fst.nucleation_margin['6H'] || 0, margin_3C: fst.nucleation_margin['3C'] || 0,
@@ -2497,8 +2863,13 @@ function runCase(spec, opts = {}, onProgress) {
       chem.aCmin = Math.min(chem.aCmin, ...aC); chem.aCmax = Math.max(chem.aCmax, ...aC); chem.aSimax = Math.max(chem.aSimax, ...aSi); chem.hC += dt / 3600 * (nC > 0); chem.hS += dt / 3600 * (nS > 0); chem.siWall += tr.balance.Si.wall * dt; chem.siLeak += tr.balance.Si.leak * dt; chem.Ra = Math.max(chem.Ra, tr.rayleigh);
       profiles.push({ t_h: F.t, r_mm: r, T_K: Ts, sigma_v: sig, rate_mm_h: rate, sigma_terrace_max: smax, a_C: aC, a_Si: aSi, regime: reg, C_Si: fr.map(f => f.C_Si_vapour), p_face: Object.fromEntries(SPECIES.map(sp => [sp, fr.map(f => f.p_face[sp])])) });
     }
+    if (tr) {   // source bed (graphitization / recrystallization) and polycrystal deposits evolve with the transport rates
+      F.bed.update(tr.bed.si_out, tr.bed.c_out, dtOut);
+      poly.step(tr, dtOut, F.t, [boule.seedRadius(), tr.front.length ? tr.front[tr.front.length - 1].z_mm : zSeed]);
+      Object.assign(row, F.bed.stats(), poly.stats(), { Si_poly_mol_s: tr.balance.Si.poly, Si_source_mol_s: tr.balance.Si.source, Si_crystal_mol_s: tr.balance.Si.crystal });
+    }
     let snapNow = null;
-    if (F.t - lastField >= fieldsEvery - 1e-9 || kk === nOut - 1) { snapNow = fieldSnapshot(F, tr, boule); snaps.push(snapNow); lastField = F.t; }
+    if (F.t - lastField >= fieldsEvery - 1e-9 || kk === nOut - 1) { snapNow = fieldSnapshot(F, tr, boule, poly); snaps.push(snapNow); lastField = F.t; }
     series.push(row);
     if (onProgress) onProgress(F.t / total, row, snapNow);
   }
@@ -2516,7 +2887,8 @@ function runCase(spec, opts = {}, onProgress) {
       facet_share_of_nuclei: mapTot > 0 ? Object.values(nm.facet_nuclei).reduce((a, b) => a + b, 0) / mapTot : 0, nuclei_by_stage: nm.by_stage, nucleation_margin_max: nm.margin_max,
       final_facet_diameter_mm: lastF.facet_diameter_mm ?? 0, final_facet_center_mm: lastF.facet_center_mm ?? [null, null],
       edge_S_max: nm.edge.S_max, edge_expected_nuclei: nm.edge.expected_edge_nuclei, edge_hours_above_onset: nm.edge.hours_above_onset, edge_onset_S: nm.edge_onset_S, startup,
-      P_step_flow_only: Math.exp(-mapTot), front_a_C_range: [isFinite(chem.aCmin) ? chem.aCmin : null, isFinite(chem.aCmax) ? chem.aCmax : null], front_a_Si_max: isFinite(chem.aSimax) ? chem.aSimax : null, hours_with_C_rich_front: chem.hC, hours_with_Si_rich_front: chem.hS, Si_taken_up_by_walls_g: chem.siWall * 28.0855, Si_lost_through_walls_g: chem.siLeak * 28.0855, max_rayleigh: chem.Ra, surface_model: proc.surface_model || 'stoichiometric', wall_condition: proc.wall_condition || 'reactive', max_generator_kW: Math.max(...series.map(r => r.generator_W)) / 1e3, problems: cs.problems, runtime_s: (Date.now() - t0) / 1e3 },
+      P_step_flow_only: Math.exp(-mapTot), front_a_C_range: [isFinite(chem.aCmin) ? chem.aCmin : null, isFinite(chem.aCmax) ? chem.aCmax : null], front_a_Si_max: isFinite(chem.aSimax) ? chem.aSimax : null, hours_with_C_rich_front: chem.hC, hours_with_Si_rich_front: chem.hS, Si_taken_up_by_walls_g: chem.siWall * 28.0855, Si_lost_through_walls_g: chem.siLeak * 28.0855, max_rayleigh: chem.Ra, surface_model: proc.surface_model || 'stoichiometric', wall_condition: proc.wall_condition || 'reactive', max_generator_kW: Math.max(...series.map(r => r.generator_W)) / 1e3, problems: cs.problems, runtime_s: (Date.now() - t0) / 1e3,
+      ...(F.bed ? Object.fromEntries(Object.entries(F.bed.stats()).map(([k, v]) => ['final_' + k, v])) : {}), ...Object.fromEntries(Object.entries(poly.stats()).map(([k, v]) => ['final_' + k, v])) },
     series, seed_profiles: profiles, fields: snaps, geometry: geometryPayload(F),
     nucleation: { r_mm: rFront || [], hazard_per_m2: hazard, peak_sigma_v: peak || [] }, nucleation_map: nm,
     boule: { r_mm: Array.from(F.case.rc, v => v * 1e3), thickness_mm: Array.from(boule.th, v => v * 1e3), seed_columns: boule.cols },
@@ -5435,7 +5807,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 const THREE = root.THREE;
 const CUT0 = 0, CUT1 = 1.5 * Math.PI, NTH = 56;          // visible 270°, cut wedge faces the camera
 const MATC = { gas: null, ambient: null, graphite: '#525a64', porous_graphite: '#6e7680', graphite_felt: '#8d7f5c', rigid_felt: '#7c6f4e',
-  sic_powder: '#7f9b5a', sic_crystal: '#2fd6a0', tac: '#b8955a', quartz: '#9fd6ea', coil: '#c8773a', cold: '#8a9299' };
+  sic_powder: '#7f9b5a', sic_crystal: '#2fd6a0', sic_poly: '#b5c24a', tac: '#b8955a', quartz: '#9fd6ea', coil: '#c8773a', cold: '#8a9299' };
+const CHAR = [0.055, 0.055, 0.06], DENSE = [0.80, 0.86, 0.72], PLATE_C = [0.24, 0.26, 0.28];
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+// source bed: graphitized carbon residue darkens the powder to charcoal, recrystallized (densified) SiC turns pale;
+// in the porous plate, SiC that condensed in the pores turns the graphite green
+function bedRGB(base, b, q) {
+  const g = b.graphitized[q], d = b.dSiC[q];
+  if (b.plate[q]) return mix(PLATE_C, hexRGB('#7f9b5a'), Math.max(0, Math.min(1, 1 - g)));
+  let c = mix(base, CHAR, Math.min(1, Math.pow(g, 0.8)));
+  if (d > 0) c = mix(c, DENSE, Math.min(0.75, 0.5 * d));
+  return c;
+}
 
 function blackbody(T) {   // approximate sRGB of a black body (Tanner Helland fit), with an intensity ramp from ~900 K
   const t = T / 100; let r, g, b;
@@ -5479,6 +5862,7 @@ function create(container) {
   composer.addPass(bloom);
 
   const group = new THREE.Group(); scene.add(group);
+  let bedIdx = null, polySet = null, polyMesh = null, plateMesh = null;
   let G = null, S = 1, z0 = 0, skin = null, skinCells = null, coilMesh = null, cut = [], cutTex = null, cutCanvas = null, boule = null, seedCols = [], zSeed = {}, cav = null, particles = null, pdata = null, flow = null;
   let powerFrac = 0, frame = null, t0 = performance.now();
 
@@ -5519,7 +5903,7 @@ function create(container) {
       for (let v = 0; v < Ls.vcount; v++) { const c = MATC[m(Ls.cell[v])] || '#555555', rgb = hexRGB(c); col.set(rgb, 3 * v); }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('glow', new THREE.BufferAttribute(glow, 3));
       g.setIndex(Ls.idx);
-      const mesh = new THREE.Mesh(g, material); mesh.userData.cell = Int32Array.from(Ls.cell); return mesh;
+      const mesh = new THREE.Mesh(g, material); mesh.userData.cell = Int32Array.from(Ls.cell); mesh.userData.base = Float32Array.from(col); return mesh;
     };
     const skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05, side: THREE.DoubleSide });
     skinMat.onBeforeCompile = sh => {
@@ -5550,17 +5934,29 @@ function create(container) {
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) {
       const k = j * NR + i; let mname = mats[mi[k]];
       if (th && zSeed[i] !== undefined && G.role && G.role[k] === 'growth_cavity') { const zc = (zf[j] + zf[j + 1]) / 2; if (zc > zSeed[i] - th[i] && zc < zSeed[i]) mname = 'sic_crystal'; }
+      if (polySet && polySet.has(k)) mname = 'sic_poly';
+      const bq = bedIdx ? bedIdx.get(k) : undefined; if (bq !== undefined && frame.bed.plate[bq]) mname = 'porous_graphite';
       if (mname === 'ambient') continue;
       let rgb, a = 1;
       if (mname === 'gas') { rgb = [0.03, 0.045, 0.07]; a = G.role && G.role[k] === 'growth_cavity' ? 0.10 : 0.35; }
       else { rgb = hexRGB(MATC[mname] || '#555555'); if (mname === 'coil') rgb = [0.75, 0.42, 0.2]; }
-      if (T && T[k] > 0 && mname !== 'gas') { const bb = blackbody(T[k]), w = mname === 'quartz' ? 0.25 : 0.62; rgb = [Math.min(1, rgb[0] * 0.7 + bb[0] * w), Math.min(1, rgb[1] * 0.7 + bb[1] * w), Math.min(1, rgb[2] * 0.7 + bb[2] * w)]; }
+      if (bq !== undefined) rgb = bedRGB(rgb, frame.bed, bq);
+      if (T && T[k] > 0 && mname !== 'gas') { const bb = blackbody(T[k]), w = mname === 'quartz' ? 0.25 : bq !== undefined ? 0.62 * (1 - 0.8 * frame.bed.graphitized[bq]) : 0.62; rgb = [Math.min(1, rgb[0] * 0.7 + bb[0] * w), Math.min(1, rgb[1] * 0.7 + bb[1] * w), Math.min(1, rgb[2] * 0.7 + bb[2] * w)]; }
       if (mname === 'quartz') a = 0.35;
       if (mname === 'sic_crystal') { rgb = [Math.min(1, rgb[0] * 0.5 + 0.12), Math.min(1, rgb[1] * 0.7 + 0.45), Math.min(1, rgb[2] * 0.7 + 0.35)]; }
       ctx.fillStyle = `rgba(${Math.round(rgb[0] * 255)},${Math.round(rgb[1] * 255)},${Math.round(rgb[2] * 255)},${a})`;
       const x0 = Math.round(rf[i] / Rm * Wc), x1 = Math.round(rf[i + 1] / Rm * Wc), y0 = Math.round(Hc - (zf[j + 1] - z00) / Hm * Hc), y1 = Math.round(Hc - (zf[j] - z00) / Hm * Hc);
       if (x1 > x0 && y1 > y0) ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     }
+    // polycrystal films still thinner than a cell: drawn at their true thickness (≥ 1 px) on the gas side
+    if (frame && frame.poly) { ctx.fillStyle = 'rgba(205,220,90,0.95)';
+      for (const [j2, i2, d, h] of frame.poly.faces) { const X0 = r => r / Rm * Wc, Y0 = z => Hc - (z - z00) / Hm * Hc;
+        let x0, x1, y0, y1;
+        if (d === 0) { x1 = X0(rf[i2]); x0 = X0(rf[i2] - h); y0 = Y0(zf[j2 + 1]); y1 = Y0(zf[j2]); }
+        else if (d === 1) { x0 = X0(rf[i2 + 1]); x1 = X0(rf[i2 + 1] + h); y0 = Y0(zf[j2 + 1]); y1 = Y0(zf[j2]); }
+        else if (d === 2) { x0 = X0(rf[i2]); x1 = X0(rf[i2 + 1]); y0 = Y0(zf[j2]); y1 = Y0(zf[j2] - h); }
+        else { x0 = X0(rf[i2]); x1 = X0(rf[i2 + 1]); y1 = Y0(zf[j2 + 1]); y0 = Y0(zf[j2 + 1] + h); }
+        const w = Math.max(1, x1 - x0), hh = Math.max(1, y1 - y0); ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), w, hh); } }
     // region outlines for definition
     ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.beginPath();
     const reg = G.region;
@@ -5573,9 +5969,45 @@ function create(container) {
   function updateGlow() {
     if (!skin) return; const T = frame && frame.T_K, cell = skin.userData.cell, glow = skin.geometry.attributes.glow.array;
     let hot = 0;
-    for (let v = 0; v < cell.length; v++) { const t = T ? T[cell[v]] : 300, bb = blackbody(t || 300); glow[3 * v] = bb[0] * 0.55; glow[3 * v + 1] = bb[1] * 0.55; glow[3 * v + 2] = bb[2] * 0.55; if (t > hot) hot = t; }
+    for (let v = 0; v < cell.length; v++) { const t = T ? T[cell[v]] : 300, bb = blackbody(t || 300), q = bedIdx ? bedIdx.get(cell[v]) : undefined, w = q !== undefined ? 0.55 * (1 - 0.8 * frame.bed.graphitized[q]) : 0.55;
+      glow[3 * v] = bb[0] * w; glow[3 * v + 1] = bb[1] * w; glow[3 * v + 2] = bb[2] * w; if (t > hot) hot = t; }
     skin.geometry.attributes.glow.needsUpdate = true;
     const bb = blackbody(hot || 300); glowLight.intensity = Math.min(3.5, (bb[0] + bb[1]) * 1.4); glowLight.color.setRGB(Math.min(1, bb[0] + 0.2), Math.min(1, bb[1] + 0.1), Math.min(1, bb[2] + 0.05));
+  }
+  function updateBed() {   // per frame: index the bed and poly cells, recolour the skin, rebuild crust and plate meshes
+    bedIdx = null; polySet = null;
+    if (frame && frame.bed && G) { bedIdx = new Map(); const b = frame.bed; for (let q = 0; q < b.j.length; q++) bedIdx.set(b.j[q] * G.NR + b.i[q], q); }
+    if (frame && frame.poly && G) polySet = new Set(frame.poly.cells.map(([j, i]) => j * G.NR + i));
+    if (skin) { const cell = skin.userData.cell, base = skin.userData.base, col = skin.geometry.attributes.color.array;
+      for (let v = 0; v < cell.length; v++) { const q = bedIdx ? bedIdx.get(cell[v]) : undefined;
+        if (q === undefined) { col[3 * v] = base[3 * v]; col[3 * v + 1] = base[3 * v + 1]; col[3 * v + 2] = base[3 * v + 2]; continue; }
+        const c = bedRGB([base[3 * v], base[3 * v + 1], base[3 * v + 2]], frame.bed, q); col.set(c, 3 * v); }
+      skin.geometry.attributes.color.needsUpdate = true; }
+    for (const m of [polyMesh, plateMesh]) if (m) { group.remove(m); m.geometry.dispose(); }
+    polyMesh = plateMesh = null;
+    const { rf_mm: rf, zf_mm: zf, NR } = G || {};
+    if (frame && frame.poly && G && (frame.poly.cells.length || frame.poly.faces.length)) {
+      const L = { pos: [], nrm: [], cell: [], idx: [], vcount: 0 };
+      for (const [j, i] of frame.poly.cells) {   // filled cells: revolve their four sides
+        revolveStrip(L, rf[i + 1], zf[j], rf[i + 1], zf[j + 1], 1, 0, 0); revolveStrip(L, rf[i], zf[j + 1], rf[i], zf[j], -1, 0, 0);
+        revolveStrip(L, rf[i + 1], zf[j + 1], rf[i], zf[j + 1], 0, 1, 0); revolveStrip(L, rf[i], zf[j], rf[i + 1], zf[j], 0, -1, 0); }
+      for (const [j2, i2, d, h] of frame.poly.faces) {   // thin films: the deposit surface, displaced by its thickness
+        if (d === 0) revolveStrip(L, rf[i2] - h, zf[j2 + 1], rf[i2] - h, zf[j2], -1, 0, 0);
+        else if (d === 1) revolveStrip(L, rf[i2 + 1] + h, zf[j2], rf[i2 + 1] + h, zf[j2 + 1], 1, 0, 0);
+        else if (d === 2) revolveStrip(L, rf[i2], zf[j2] - h, rf[i2 + 1], zf[j2] - h, 0, -1, 0);
+        else revolveStrip(L, rf[i2 + 1], zf[j2 + 1] + h, rf[i2], zf[j2 + 1] + h, 0, 1, 0); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(L.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(L.nrm, 3)); g.setIndex(L.idx);
+      polyMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#b5c24a', emissive: '#3c4610', emissiveIntensity: 0.8, roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide }));
+      group.add(polyMesh);
+    }
+    if (bedIdx && G) { const b = frame.bed, L = { pos: [], nrm: [], cell: [], idx: [], vcount: 0 }, cols = [];
+      for (let q = 0; q < b.j.length; q++) { if (!b.plate[q]) continue; const j = b.j[q], i = b.i[q], k = j * NR + i, c = bedRGB(null, b, q), n0 = L.vcount;
+        revolveStrip(L, rf[i + 1], zf[j + 1], rf[i], zf[j + 1], 0, 1, k); revolveStrip(L, rf[i], zf[j], rf[i + 1], zf[j], 0, -1, k);
+        if (i + 1 >= NR || !bedIdx.has(k + 1)) revolveStrip(L, rf[i + 1], zf[j], rf[i + 1], zf[j + 1], 1, 0, k);
+        for (let v = n0; v < L.vcount; v++) cols.push(...c); }
+      if (L.vcount) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(L.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(L.nrm, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); g.setIndex(L.idx);
+        plateMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05, side: THREE.DoubleSide, transparent: true, opacity: 0.88 })); group.add(plateMesh); }
+    }
   }
   function buildBoule() {
     if (boule) { group.remove(boule); boule.geometry.dispose(); boule = null; }
@@ -5667,7 +6099,7 @@ function create(container) {
       const d = Math.max(H0 * S, R * 2) * 2.15; camera.position.set(d * Math.cos(1.75 * Math.PI) * 0.92, hy + d * 0.32, d * Math.sin(1.75 * Math.PI) * 0.92);
       controls.update();
     },
-    setFrame(f, opts = {}) { frame = f; paintCut(); updateGlow(); buildBoule(); buildFlow(); if (opts.power != null) powerFrac = opts.power; },
+    setFrame(f, opts = {}) { frame = f; updateBed(); paintCut(); updateGlow(); buildBoule(); buildFlow(); if (opts.power != null) powerFrac = opts.power; },
     setPower(fr) { powerFrac = Math.max(0, Math.min(1, fr)); },
     resize() { renderer.setSize(W(), H()); composer.setSize(W(), H()); camera.aspect = W() / H(); camera.updateProjectionMatrix(); if (particles) particles.material.uniforms.scale.value = H(); },
     snapshot() { return renderer.domElement.toDataURL('image/png'); },
@@ -5952,7 +6384,7 @@ function tickLabel(v) { const a = Math.abs(v); return a !== 0 && (a < 1e-3 || a 
 function renderResults() { renderRunCharts(); renderTiles(); setupFields(); setupSeed(); }
 function renderTiles() {
   const r = S.result; if (!r) { $('#tiles').innerHTML = ''; return; } const s = r.summary;
-  const t = [[fmt(s.final_thickness_center_mm, 1) + ' mm', 'boule thickness, centre'], [fmt(s.final_thickness_edge_mm, 1) + ' mm', 'boule thickness, edge'], [fmtE(s.peak_sigma_v), 'peak σ_v at the seed'], [fmtE(s.expected_2D_nuclei_total), 'expected 2D nuclei (default kinetics)'], [fmt(100 * s.P_step_flow_only, 1) + ' %', 'P(step flow only)'], [fmt(s.max_generator_kW, 1) + ' kW', 'max generator power'], [fmt(s.runtime_s, 1) + ' s', `runtime (${r.engine || 'browser'})`]];
+  const t = [[fmt(s.final_thickness_center_mm, 1) + ' mm', 'boule thickness, centre'], [fmt(s.final_thickness_edge_mm, 1) + ' mm', 'boule thickness, edge'], [fmtE(s.peak_sigma_v), 'peak σ_v at the seed'], [fmtE(s.expected_2D_nuclei_total), 'expected 2D nuclei (default kinetics)'], [fmt(100 * s.P_step_flow_only, 1) + ' %', 'P(step flow only)'], [fmt(s.max_generator_kW, 1) + ' kW', 'max generator power'], [s.final_source_utilization != null ? fmt(100 * s.final_source_utilization, 0) + ' %' : '—', 'source used'], [s.final_source_graphitized_frac != null ? fmt(100 * s.final_source_graphitized_frac, 0) + ' %' : '—', 'source graphitized'], [s.final_poly_mass_g != null ? fmt(s.final_poly_mass_g, 0) + ' g' : '—', 'polycrystal deposit'], [fmt(s.runtime_s, 1) + ' s', `runtime (${r.engine || 'browser'})`]];
   $('#tiles').innerHTML = t.map(([b, l]) => `<div class="tile"><b>${b}</b><span>${l}</span></div>`).join('');
 }
 function renderRunCharts() {
@@ -5968,6 +6400,9 @@ function renderRunCharts() {
   chart($('#chG'), { series: [{ x: t, y: sr.map(x => x.rate_center_mm_h), color: '#33e0a6', label: 'rate, centre (mm/h)' }, { x: t, y: sr.map(x => x.thickness_center_mm), color: '#e7edf5', axis: 'r', label: 'thickness (mm)' }], xlabel: 'h', right: true, zero: true });
   chart($('#chA'), { series: [{ x: t, y: sr.map(x => x.a_C_center), color: '#ffc04d', label: 'a_C centre' }, { x: t, y: sr.map(x => x.a_C_edge), color: '#ff8a3c', label: 'a_C edge' }, { x: t, y: sr.map(x => x.a_Si_max), color: '#8f7bff', label: 'a_Si max' }], xlabel: 'h', ylim: [0, 1.05] });
   chart($('#chW'), { series: [{ x: t, y: sr.map(x => x.Si_wall_uptake_mol_s), color: '#8f7bff', label: 'wall uptake' }, { x: t, y: sr.map(x => x.Si_leak_mol_s), color: '#43d9ff', label: 'leak' }], xlabel: 'h', zero: true });
+  const pc = v => v == null ? null : 100 * v;
+  chart($('#chSrc'), { series: [{ x: t, y: sr.map(x => pc(x.source_graphitized_frac)), color: '#9aa0a8', label: 'graphitized' }, { x: t, y: sr.map(x => pc(x.source_SiC_left_frac)), color: '#7f9b5a', label: 'SiC left' }, { x: t, y: sr.map(x => x.source_recryst_g), color: '#d7e3c4', axis: 'r', label: 'recrystallized (g)' }], xlabel: 'h', right: true, zero: true });
+  chart($('#chPoly'), { series: [{ x: t, y: sr.map(x => x.poly_mass_g), color: '#b5c24a', label: 'mass (g)' }, { x: t, y: sr.map(x => x.poly_seed_edge_mm), color: '#ff8a3c', axis: 'r', label: 'seed edge (mm)' }, { x: t, y: sr.map(x => x.poly_walls_mm), color: '#43d9ff', axis: 'r', label: 'walls (mm)' }], xlabel: 'h', right: true, zero: true });
 }
 
 // ---- fields
@@ -5983,25 +6418,30 @@ function fieldData() {
     const m = mats[mi[k]]; if (m === 'ambient' || m === 'coil') continue;
     if (mode === 'T') v[k] = snap.T_K[k] > 0 ? snap.T_K[k] - 273.15 : NaN;
     else if (mode === 'Q') v[k] = snap.Q_W_m3[k] > 0 ? Math.log10(snap.Q_W_m3[k]) : NaN;
+    else if (mode === 'G' || mode === 'E') continue;
     else if (snap.p_Pa) { const pS = snap.p_Pa; if (!(pS.SiC2[k] > 0)) continue; if (mode === 'S') { const pe = PH.peq(snap.T_K[k]); v[k] = (pS.Si2C[k] + 2 * pS.SiC2[k]) / (pe.Si2C + 2 * pe.SiC2) - 1; } else v[k] = pS[mode][k]; }
   }
+  if ((mode === 'G' || mode === 'E') && snap.bed) { const b = snap.bed; for (let q = 0; q < b.j.length; q++) v[b.j[q] * g.NR + b.i[q]] = mode === 'G' ? b.graphitized[q] : b.porosity[q]; }
+  if (mode === 'G' && snap.poly) for (const [j, i] of snap.poly.cells) v[j * g.NR + i] = -0.25;   // polycrystal cells, below the scale
   return { snap, g, v, mats, mi };
 }
 function renderFields() {
   const d = fieldData(), cv = $('#fld');
   if (!d) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText('Run a recipe to see the fields.', 20, 30); $('#fldTime').textContent = ''; chart($('#fldAxis'), { series: [] }); return; }
   const fin = [...d.v].filter(isFinite);
+  if (!fin.length && (S.fldMode === 'G' || S.fldMode === 'E')) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText(`No source-bed data at t = ${fmt(d.snap.t_h, 1)} h: the bed starts evolving once vapour transport is solved. Move the slider into growth.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
   if (!fin.length) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText(`No ${S.fldMode === 'T' || S.fldMode === 'Q' ? 'data' : 'vapour field'} at t = ${fmt(d.snap.t_h, 1)} h: transport is solved while the seed is above 1700 °C. Move the slider into the growth phase.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
-  let lo = Math.min(...fin), hi = Math.max(...fin); const name = S.fldMode === 'S' ? 'div' : (S.fldMode === 'SiC2' || S.fldMode === 'Si') ? 'vap' : 'heat';
+  let lo = Math.min(...fin), hi = Math.max(...fin); const name = S.fldMode === 'S' ? 'div' : (S.fldMode === 'SiC2' || S.fldMode === 'Si' || S.fldMode === 'E') ? 'vap' : 'heat';
+  if (S.fldMode === 'G') { lo = 0; hi = 1; } if (S.fldMode === 'E') { lo = 0.3; hi = 0.7; }
   if (S.fldMode === 'Q') lo = hi - 4; if (S.fldMode === 'S') { const m = Math.max(Math.abs(lo), Math.abs(hi)) || 1e-3; lo = -m; hi = m; }
-  const g = { rf: d.g.rf_mm, zf: d.g.zf_mm, NR: d.g.NR, NZ: d.g.NZ };
-  S.fldMap = drawGeo(cv, { grid: g, region: d.g.region, color: k => isFinite(d.v[k]) ? cmap(name, (d.v[k] - lo) / (hi - lo || 1)) : (d.mats[d.mi[k]] === 'ambient' ? null : (d.mats[d.mi[k]] === 'coil' ? MAT.coil.color : '#151c26')) });
+  const g = { rf: d.g.rf_mm, zf: d.g.zf_mm, NR: d.g.NR, NZ: d.g.NZ }, inv = S.fldMode === 'G' ? t => 1 - t : t => t;   // graphitized = dark
+  S.fldMap = drawGeo(cv, { grid: g, region: d.g.region, color: k => isFinite(d.v[k]) ? (S.fldMode === 'G' && d.v[k] < 0 ? '#b5c24a' : cmap(name, inv(Math.max(0, Math.min(1, (d.v[k] - lo) / (hi - lo || 1)))))) : (d.mats[d.mi[k]] === 'ambient' ? null : (d.mats[d.mi[k]] === 'coil' ? MAT.coil.color : '#151c26')) });
   S.fldRange = [lo, hi, name, d];
   $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`;
-  const { ctx, w } = fitCanvas($('#fldBar')); ctx.clearRect(0, 0, w, 46); for (let x = 0; x < w; x++) { ctx.fillStyle = cmap(name, x / w); ctx.fillRect(x, 0, 1, 18); }
-  ctx.fillStyle = THEME.ink; ctx.font = '11px system-ui'; const lab = v => S.fldMode === 'Q' ? `1e${v.toFixed(1)} W/m³` : S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'S' ? v.toExponential(1) : `${v.toFixed(2)} Pa`;
+  const { ctx, w } = fitCanvas($('#fldBar')); ctx.clearRect(0, 0, w, 46); for (let x = 0; x < w; x++) { ctx.fillStyle = cmap(name, inv(x / w)); ctx.fillRect(x, 0, 1, 18); }
+  ctx.fillStyle = THEME.ink; ctx.font = '11px system-ui'; const lab = v => S.fldMode === 'Q' ? `1e${v.toFixed(1)} W/m³` : S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'S' ? v.toExponential(1) : S.fldMode === 'G' ? `${(100 * v).toFixed(0)} % graphitized` : S.fldMode === 'E' ? `porosity ${v.toFixed(2)}` : `${v.toFixed(2)} Pa`;
   ctx.textAlign = 'left'; ctx.fillText(lab(lo), 0, 34); ctx.textAlign = 'right'; ctx.fillText(lab(hi), w, 34);
-  $('#fldNote').textContent = { T: 'True temperature (not pyrometer readings).', Q: 'Induction heat density, log scale over four decades.', SiC2: 'SiC₂ partial pressure in the growth cavity.', Si: 'Si partial pressure in the growth cavity.', S: 'Local carbon-carrier supersaturation (p_Si₂C + 2p_SiC₂)/(equilibrium at the local T) − 1; red = supersaturated, blue = undersaturated.' }[S.fldMode];
+  $('#fldNote').textContent = { T: 'True temperature (not pyrometer readings).', Q: 'Induction heat density, log scale over four decades.', SiC2: 'SiC₂ partial pressure in the growth cavity.', Si: 'Si partial pressure in the growth cavity.', S: 'Local carbon-carrier supersaturation (p_Si₂C + 2p_SiC₂)/(equilibrium at the local T) − 1; red = supersaturated, blue = undersaturated.', G: 'Graphitized share of the solid in each source (and plate) cell: carbon residue / (SiC + carbon). Olive cells are polycrystal.', E: 'Porosity of the source bed and plate: 0.65 fresh powder, down to 0.35 where it recrystallized.' }[S.fldMode];
   const ax = []; for (let j = 0; j < g.NZ; j++) { const v = d.snap.T_K[j * g.NR]; if (v > 0) ax.push([(g.zf[j] + g.zf[j + 1]) / 2, v - 273.15]); }
   chart($('#fldAxis'), { series: [{ x: ax.map(p => p[0]), y: ax.map(p => p[1]), color: '#ff8a3c', label: 'T(r=0)' }], xlabel: 'z (mm)' });
 }
@@ -6089,7 +6529,7 @@ function wire() {
   $('#regTable').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; S.sel = +tr.dataset.id; renderFurnacePage(); };
   const fcv = $('#fld'), ftip = $('#fldTip');
   fcv.onmousemove = e => { if (!S.fldMap || !S.fldRange) return; const d = S.fldRange[3], g = { rf: d.g.rf_mm, zf: d.g.zf_mm, NR: d.g.NR, NZ: d.g.NZ }, b = fcv.getBoundingClientRect(), c = cellAt(S.fldMap, g, e.clientX - b.left, e.clientY - b.top); if (!c || !isFinite(d.v[c.k])) { ftip.style.display = 'none'; return; }
-    const v = d.v[c.k], txt = S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'Q' ? `${(10 ** v).toExponential(2)} W/m³` : S.fldMode === 'S' ? `σ = ${v.toExponential(2)}` : `${v.toFixed(2)} Pa`;
+    const v = d.v[c.k], txt = S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'Q' ? `${(10 ** v).toExponential(2)} W/m³` : S.fldMode === 'S' ? `σ = ${v.toExponential(2)}` : S.fldMode === 'G' ? (v < 0 ? 'polycrystal' : `${(100 * v).toFixed(0)} % graphitized`) : S.fldMode === 'E' ? `porosity ${v.toFixed(3)}` : `${v.toFixed(2)} Pa`;
     ftip.innerHTML = `${txt}<br>r ${c.r.toFixed(1)}, z ${c.z.toFixed(1)} mm`; ftip.style.display = 'block'; ftip.style.left = (e.clientX - b.left) + 'px'; ftip.style.top = (e.clientY - b.top) + 'px'; };
   fcv.onmouseleave = () => ftip.style.display = 'none';
   $('#fldSlider').oninput = renderFields; $('#seedSlider').oninput = renderSeed;
@@ -6128,6 +6568,9 @@ const Play = (() => {
     { id: 'cin', name: 'Graphite inclusions', unit: 'a_C', range: () => [0.5, 1], val: r => r.a_C_max, zones: [[0.5, 0.97, 'ok'], [0.97, 0.999, 'warn'], [0.999, 1, 'bad']], dec: 3, bad: r => r.faces_C_rich > 0 },
     { id: 'shape', name: 'Front shape', unit: 'edge/centre', range: () => [0, 1.4], val: r => r.rate_center_mm_h > 0.02 ? r.rate_edge_mm_h / r.rate_center_mm_h : null, zones: [[0, 0.55, 'warn'], [0.55, 1.0, 'ok'], [1.0, 1.4, 'bad']], dec: 2 },
     { id: 'wall', name: 'Seed-edge polycrystal', unit: 'S', range: () => [1, 1.6], val: r => r.S_edge_max, zones: [[1, 1.3, 'ok'], [1.3, 1.43, 'warn'], [1.43, 1.6, 'bad']], dec: 3 },
+    { id: 'graph', name: 'Source graphitized', unit: '% of volume', range: () => [0, 100], val: r => r.source_graphitized_frac != null ? 100 * r.source_graphitized_frac : null, zones: [[0, 40, 'ok'], [40, 75, 'warn'], [75, 100, 'bad']], dec: 0 },
+    { id: 'left', name: 'Source SiC left', unit: '% of charge', range: () => [0, 100], val: r => r.source_SiC_left_frac != null ? 100 * r.source_SiC_left_frac : null, zones: [[0, 15, 'bad'], [15, 35, 'warn'], [35, 100, 'ok']], dec: 0 },
+    { id: 'pcr', name: 'Polycrystal deposit', unit: 'g', log: [0.1, 1000], val: r => r.poly_mass_g, zones: [[0.1, 50, 'ok'], [50, 300, 'warn'], [300, 1000, 'bad']], dec: 0, zeroText: 'none' },
   ];
   const ZC = { ok: '#33e0a6', warn: '#ffb547', bad: '#ff5a5f' };
   const A0 = 200, A1 = -20;
@@ -6172,6 +6615,13 @@ const Play = (() => {
     if ((row.S_edge_max || 0) >= 1.43 && !((p.S_edge_max || 0) >= 1.43)) toast('Seed edge above the Yang onset (S ≥ 1.43): polycrystalline rim risk', 'bad');
     if (row.rate_center_mm_h > 0 && row.rate_edge_mm_h > row.rate_center_mm_h && !(p.rate_edge_mm_h > p.rate_center_mm_h)) toast('Front turning concave: the edge grows faster than the centre', 'warn');
     for (const m of [5, 10, 15, 20, 30]) if ((row.thickness_center_mm || 0) >= m && !P.milestones.has(m)) { P.milestones.add(m); toast(`${m} mm of crystal grown`, 'good'); }
+    const gf = 100 * (row.source_graphitized_frac || 0);
+    for (const [m, txt, kind] of [[25, 'Source 25 % graphitized: the hot rim of the powder is turning to carbon', 'warn'], [50, 'Source half graphitized: vapour turns Si-poor as the carbon skeleton grows', 'warn'], [75, 'Source 75 % graphitized: supply is running out', 'bad']])
+      if (gf >= m && !P.milestones.has('g' + m)) { P.milestones.add('g' + m); toast(txt, kind); }
+    if ((row.source_porosity_min || 1) <= 0.36 && !P.milestones.has('dense')) { P.milestones.add('dense'); toast('A recrystallized, densified layer has formed in the source (porosity ≈ 35 %)', 'warn'); }
+    if ((row.poly_faces_nucleated || 0) > 0 && !((p.poly_faces_nucleated || 0) > 0)) toast(`Polycrystal nucleated on ${row.poly_faces_nucleated} graphite faces (siliconized walls, holder, plate)`, 'warn');
+    for (const m of [1, 10, 25, 50]) if ((row.poly_cells || 0) >= m && !P.milestones.has('pc' + m)) { P.milestones.add('pc' + m); toast(m === 1 ? 'Polycrystal crust has filled its first cavity cell' : `Polycrystal crust now fills ${m} cavity cells`, m >= 25 ? 'bad' : 'warn'); }
+    if ((row.poly_seed_edge_mm || 0) >= 1 && !P.milestones.has('pe1')) { P.milestones.add('pe1'); toast(`Polycrystal at the seed edge is ${row.poly_seed_edge_mm.toFixed(1)} mm thick: it can grow into the boule rim`, 'bad'); }
     P.prev = row;
   }
   function stageList() {
@@ -6203,13 +6653,14 @@ const Play = (() => {
   function keyOf() { return S.grid ? `${S.cur.name}|${S.grid.NR}x${S.grid.NZ}|${S.geo.material.join('').length}|${JSON.stringify(S.cur.spec.regions || []).length}` : ''; }
   function syncConsole() {
     const R = Object.assign({}, FU.RECIPE_DEFAULTS, S.cur.spec.recipe || {}), sh = (S.cur.spec.coil || {}).shift_mm || 0;
-    $('#rT').value = R.Tset; $('#rP').value = sliderFromP(R.Pgrow); $('#rG').value = R.tGrow; $('#rC').value = sh; labels();
+    $('#rT').value = R.Tset; $('#rP').value = sliderFromP(R.Pgrow); $('#rG').value = R.tGrow; $('#rC').value = sh; $('#rPlate').checked = !!(S.cur.spec.process || {}).porous_plate; labels();
     $('#cName').textContent = S.cur.name.length > 26 ? S.cur.name.slice(0, 25) + '…' : S.cur.name;
   }
   function labels() { const p = pFromSlider(+$('#rP').value); $('#vT').textContent = `${$('#rT').value} °C`; $('#vP').textContent = `${(p / 133.322).toFixed(p < 1333 ? 2 : 0)} Torr · ${p.toFixed(0)} Pa`; $('#vG').textContent = `${(+$('#rG').value).toFixed(1)} h`; const c = +$('#rC').value; $('#vC').textContent = `${c > 0 ? '+' : ''}${c} mm`; }
   function fromConsole(e) {
     const R = S.cur.spec.recipe = S.cur.spec.recipe || {}; R.Tset = +$('#rT').value; if (R.Tset2 == null || e && e.target.id === 'rT') R.Tset2 = R.Tset2 != null ? R.Tset2 : R.Tset;
     R.Pgrow = Math.round(pFromSlider(+$('#rP').value)); R.tGrow = +$('#rG').value; S.cur.spec.coil = S.cur.spec.coil || {}; S.cur.spec.coil.shift_mm = +$('#rC').value;
+    const pr = S.cur.spec.process = S.cur.spec.process || {}; if ($('#rPlate').checked) pr.porous_plate = pr.porous_plate || { gap_mm: 10, thickness_mm: 3, porosity: 0.4 }; else delete pr.porous_plate;
     labels(); renderStages(); renderRecipe(); renderSettings(); $('#st_T').value = R.Tset; $('#st_P').value = R.Pgrow;
   }
   function live(f, row, snap) {
@@ -6254,7 +6705,7 @@ const Play = (() => {
     try { if (!window.THREE || !window.SiCScene3D) throw new Error('no three'); const t = document.createElement('canvas'); if (!(t.getContext('webgl2') || t.getContext('webgl'))) throw new Error('no webgl'); P.scene = SiCScene3D.create($('#stage')); }
     catch (e) { $('#nogl').style.display = 'flex'; P.scene = null; }
     buildGauges(); hud(null);
-    ['#rT', '#rP', '#rG', '#rC'].forEach(s => { $(s).oninput = labels; $(s).onchange = fromConsole; });
+    ['#rT', '#rP', '#rG', '#rC', '#rPlate'].forEach(s => { $(s).oninput = labels; $(s).onchange = fromConsole; });
     $('#playRun').onclick = () => { fromConsole(); P.prev = null; P.milestones = new Set(); if (P.scene) { P.scene.setFrame(coldFrame()); } doRun(); };
     $('#playSteady').onclick = () => { fromConsole(); steadyPlay(); };
     $('#scrub').oninput = e => { stopReplay(); showIndex(+e.target.value); };

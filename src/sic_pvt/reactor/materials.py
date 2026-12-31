@@ -95,6 +95,7 @@ MATERIALS: dict[str, Material] = {m.key: m for m in [
     Material("rigid_felt", "Rigid felt (Chen 2026)", "porous", 180.0, 0.8, "#d9c79a", 400.0),
     Material("sic_powder", "SiC powder (source)", "porous", 1500.0, 0.9, "#b9cc9a", 10.0),
     Material("sic_crystal", "SiC crystal (seed)", "solid", 3210.0, 0.85, "#5fb98a", 2.0e3),
+    Material("sic_poly", "Polycrystalline SiC deposit", "solid", 3210.0, 0.9, "#6f7b52", 2.0e3),
     Material("tac", "TaC", "solid", 14500.0, 0.6, "#c9a86a", 3.0e6),
     Material("quartz", "Quartz", "solid", 2200.0, 0.85, "#bfe2ef", 0.0),
     Material("coil", "Induction coil (Cu)", "coil", 8960.0, 0.0, "#d98b4a", 0.0),
@@ -138,6 +139,8 @@ def conductivity(key: str, T, opt: ThermalOptions):
         return (1 - e) * k_sic(T) + e * (k_argon(T) + 8.0 / 3.0 * 0.9 * SIGMA_SB * T ** 3 * d)
     if key == "sic_crystal":
         return k_sic(T)
+    if key == "sic_poly":                       # grain boundaries: ~70 % of single-crystal conductivity (assumed)
+        return 0.7 * k_sic(T)
     if key == "tac":
         return 22.0 + 0.008 * np.maximum(0.0, T - 300.0)
     if key == "quartz":
@@ -151,7 +154,7 @@ def heat_capacity(key: str, T):
     T = np.asarray(T, float)
     if key in ("graphite", "porous_graphite", "graphite_felt", "rigid_felt"):
         return cp_graphite(T)
-    if key in ("sic_powder", "sic_crystal"):
+    if key in ("sic_powder", "sic_crystal", "sic_poly"):
         return cp_sic(T)
     if key == "tac":
         return 190.0 + 0.03 * np.maximum(0.0, T - 300.0)

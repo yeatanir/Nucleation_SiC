@@ -23,6 +23,7 @@ const MATERIALS = {
   rigid_felt: { label: 'Rigid felt', kind: 'porous', rho: 180, eps: 0.8, color: '#d9c79a', sigma: () => 400 },
   sic_powder: { label: 'SiC powder (source)', kind: 'porous', rho: 1500, eps: 0.9, color: '#b9cc9a', sigma: () => 10 },
   sic_crystal: { label: 'SiC crystal (seed)', kind: 'solid', rho: 3210, eps: 0.85, color: '#4fae7e', sigma: () => 2e3 },
+  sic_poly: { label: 'Polycrystalline SiC deposit', kind: 'solid', rho: 3210, eps: 0.9, color: '#6f7b52', sigma: () => 2e3 },
   tac: { label: 'TaC', kind: 'solid', rho: 14500, eps: 0.6, color: '#c9a86a', sigma: () => 3e6 },
   quartz: { label: 'Quartz', kind: 'solid', rho: 2200, eps: 0.85, color: '#bfe2ef', sigma: () => 0 },
   coil: { label: 'Induction coil (Cu)', kind: 'coil', rho: 8960, eps: 0, color: '#d98b4a', sigma: () => 0 },
@@ -40,6 +41,7 @@ function conductivity(key, T, o) {
     }
     case 'sic_powder': { const e = o.powder_porosity, d = o.powder_grain_mm * 1e-3; return (1 - e) * kSiC(T) + e * (kAr(T) + 8 / 3 * 0.9 * SIG * T * T * T * d); }
     case 'sic_crystal': return kSiC(T);
+    case 'sic_poly': return 0.7 * kSiC(T);   // grain boundaries: ~70 % of single-crystal conductivity (assumed)
     case 'tac': return 22 + 0.008 * Math.max(0, T - 300);
     case 'quartz': return 1.4 + 1.2e-3 * Math.max(0, T - 300);
     case 'gas': return kAr(T);
@@ -48,7 +50,7 @@ function conductivity(key, T, o) {
 }
 function heatCapacity(key, T) {
   if (key === 'graphite' || key === 'porous_graphite' || key === 'graphite_felt' || key === 'rigid_felt') return cpGraph(T);
-  if (key === 'sic_powder' || key === 'sic_crystal') return cpSiC(T);
+  if (key === 'sic_powder' || key === 'sic_crystal' || key === 'sic_poly') return cpSiC(T);
   if (key === 'tac') return 190 + 0.03 * Math.max(0, T - 300);
   if (key === 'quartz') return 1050; if (key === 'gas') return 520; return 500;
 }
@@ -104,6 +106,6 @@ function localKinetics(sigV, T, L, p, polys = ['4H', '6H', '3C'], n = 21) {
 // onset σ_v for a target rate (studio regime map)
 function onsetSigma(T, L, p, target, poly = '4H') { let lo = -3, hi = 1.5; if (localKinetics(10 ** hi, T, L, p, [poly]).rates[poly] < target) return Infinity; for (let it = 0; it < 50; it++) { const m = (lo + hi) / 2; if (localKinetics(10 ** m, T, L, p, [poly]).rates[poly] >= target) hi = m; else lo = m; } return 10 ** hi; }
 
-const API = { SIG, KB, RG, MATERIALS, THERMAL_DEFAULTS, conductivity, heatCapacity, peq, MOLAR, CATOMS, diffAr, KIN_DEFAULTS, kinParams, localKinetics, nucRate, onsetSigma, beta, xsAt };
+const API = { SIG, KB, RG, MATERIALS, kSiC, kAr, kGraph, THERMAL_DEFAULTS, conductivity, heatCapacity, peq, MOLAR, CATOMS, diffAr, KIN_DEFAULTS, kinParams, localKinetics, nucRate, onsetSigma, beta, xsAt };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.SiCPhys = API;
 })(typeof self !== 'undefined' ? self : this);

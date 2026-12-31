@@ -17,7 +17,14 @@ function edgeRate(S, T) {
 }
 const phiGrid = n => Array.from({ length: n }, (_, k) => (k + 0.5) * 2 * Math.PI / n);
 // numpy.gradient(h, r): second order inside (non-uniform), first order at the ends
-function frontSlope(r, h) {
+function frontSlope(rIn, hIn) {
+  // faces can share a radius (stepped front): average them first, like np.unique + bincount in Python
+  const m = new Map(); rIn.forEach((v, i) => { const e = m.get(v) || [0, 0]; e[0] += hIn[i]; e[1]++; m.set(v, e); });
+  const r = [...m.keys()].sort((a, b) => a - b), h = r.map(v => m.get(v)[0] / m.get(v)[1]);
+  const gu = slopeUnique(r, h), at = new Map(r.map((v, i) => [v, gu[i]]));
+  return rIn.map(v => at.get(v));
+}
+function slopeUnique(r, h) {
   const n = r.length, g = new Array(n).fill(0); if (n < 2) return g;
   g[0] = (h[1] - h[0]) / (r[1] - r[0]); g[n - 1] = (h[n - 1] - h[n - 2]) / (r[n - 1] - r[n - 2]);
   for (let i = 1; i < n - 1; i++) { const hs = r[i] - r[i - 1], hd = r[i + 1] - r[i]; g[i] = (hs * hs * h[i + 1] + (hd * hd - hs * hs) * h[i] - hd * hd * h[i - 1]) / (hs * hd * (hd + hs)); }

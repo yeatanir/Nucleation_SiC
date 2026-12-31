@@ -163,7 +163,7 @@
   "frequency_hz": 10000,
   "max_power_W": 50000,
   "efficiency": 0.6,
-  "shift_mm": 0
+  "shift_mm": -60
  },
  "pyrometers": {
   "top": {
@@ -212,6 +212,6 @@
   "Tset2": 2100,
   "tGrow2": 0,
   "tCool": 20,
-  "Pgrow": 400
+  "Pgrow": 667
  }
 }
