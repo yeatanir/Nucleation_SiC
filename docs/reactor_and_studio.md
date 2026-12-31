@@ -44,8 +44,9 @@ lives there in this working copy. Its DXF and log are not committed, because thi
 | Induction | ψ = rA_φ, −∂_r((1/r)∂_rψ) − ∂_z((1/r)∂_zψ) + jωμ₀σψ/r = μ₀J. Finite volumes with an exact radial coefficient next to the axis; domain extended to 3× the coil radius; coil turns deposited by area overlap, so coil shifts need no regridding. | `test_induction_matches_bessel_profile`: long coil around a graphite rod against \|I₁(kr)\|² (within 6%) |
 | Heat | Implicit finite volumes with k(T) per material. Cavity radiation as 4σT³ε_eff·L, with L = gas chord (diameter for runs touching the axis). Exterior faces radiate with a view factor to the narrowest aperture found by marching through the outside (coaxial-disk formula), using a Newton-linearised boundary for stability. Water-cooled parts are fixed-temperature cells. PID on a pyrometer with a Wien window correction; felt ageing. | `test_steady_energy_balance_and_setpoint`: losses = power within 2% |
 | Steady state | Pseudo-transient continuation plus a secant search on power to hit the pyrometer setpoint (plain Picard does not converge on the T³ terms). | same |
-| Vapour | Si, Si₂C, SiC₂ in Ar. Chapman–Enskog diffusivities with a Stefan factor 1/(1 − x_v); Hertz–Knudsen at source and crystal; SiC + C equilibrium pressures (Vallejos-Burgos 2026, van't Hoff). | `test_transport_conserves_carbon_and_vanishes_isothermally` |
-| Growth front | σ_v = (p_Si₂C + 2p_SiC₂)/(equilibrium at T_front) − 1; rate from the net carbon flux; cavity cells convert to crystal as the thickness grows. | `test_short_run_grows_a_boule` |
+| Vapour | Si, Si₂C, SiC₂ in Ar. Chapman–Enskog diffusivities with a Stefan factor 1/(1 − x_v); SiC + C equilibrium pressures (Vallejos-Burgos 2026, van't Hoff). Rayleigh number reported (convection check). | `test_transport_conserves_carbon_and_vanishes_isothermally` |
+| Surface chemistry | Hertz–Knudsen coupled to the Si and C activities: p_i* = p_i,eq a_C^(c_i − s_i). **Crystal:** a_C is solved per face so that Si and C deposit 1:1, bounded by graphite (a_C = 1, carbon-inclusion regime) and liquid Si (a_Si = 1, Si-droplet regime). **Graphite walls:** react toward SiC + C at the wall temperature (Si uptake, carbon release) and leak vapour through the porous crucible. TaC and quartz are inert. | `test_stoichiometric_growth_and_wall_chemistry`: Si and C atom budgets close; 1:1 deposition |
+| Growth front | σ for SiC from the Si/SiC₂ pair, √(p_Si p_SiC₂ / p_Si,eq p_SiC₂,eq) − 1 (independent of a_C along the SiC line); SiC rate = min(Si, C) deposition; a_C, a_Si, vapour C/Si and regime per face; cavity cells convert to crystal as the thickness grows. | `test_short_run_grows_a_boule` |
 | Nucleation | `sic_pvt.surface_kinetics`: BCF with desorption + CNT with a terrace–step–kink step energy (validated against the SOS KMC, see `physics_corrections_2026_12.md`). | existing tests |
 
 **Grid convergence** (σ_v and rate at the seed centre, steady growth point):
@@ -61,6 +62,44 @@ lives there in this working copy. Its DXF and log are not committed, because thi
 `tests/test_reactor_studio.py` checks that it matches Python in grid, power, pyrometer reading, and front
 T, σ_v and rate, to a relative 1e-5 or better.
 
+## Si:C balance and wall chemistry (December 2026)
+
+This follows the growth model of the Leoben/EEMCO paper (*Numerical modeling of the thermal field and
+chemistry assessment of SiC crystal growth in PVT furnaces*, J. Cryst. Growth 693, 128724, 2026): Hertz–Knudsen
+fluxes coupled to the silicon and carbon activities, with stoichiometric growth. It adds the graphite walls,
+which take up silicon.
+
+On the 144 mm furnace at the logged recipe:
+
+| quantity | carbon-limited, inert walls | Si:C balanced, inert walls | Si:C balanced, reactive + leaking walls |
+|---|---|---|---|
+| a_C at the front, centre / edge | 1 / 1 (imposed) | 0.89 / 0.92 | 0.90 / 0.94 |
+| a_Si at the front | 0.29 | 0.32 | 0.32 |
+| σ (SiC), centre | 0.081 | 0.088 | 0.085 |
+| rate, centre (mm/h) | 0.45 | 0.60 | 0.58 |
+| Si taken up by walls (share of source Si) | — | — | 27 % |
+
+Over the whole recipe the front stays stoichiometric: a_C ranges from 0.83 to 0.99 and a_Si stays below 0.36,
+so no Si-droplet and no carbon-inclusion flags. The walls take up about 245 g of Si; about 1.6 g leaks
+through them. The boule comes out at 20.6 mm (centre) and 14.7 mm (edge). The Rayleigh number in the cavity
+peaks at about 130 during the near-atmospheric heat-up and is about 10⁻³ at growth pressure, so leaving
+out convection is justified.
+
+The wall sticking coefficient (0.02) and the permeance (1e-3 m/s) are priors. They set how much Si the
+walls consume, and through that the front Si/C ratio.
+
+## What the COMSOL demo sets up, and what we do
+
+| COMSOL "SiC Epitaxial Growth" (6.2) | here |
+|---|---|
+| Magnetic Fields, frequency domain, homogenised multi-turn coil, magnetic insulation far away | same formulation (ψ = rA_φ), far boundary ψ = 0, coil turns from the drawing |
+| Heat Transfer in Solids and Fluids + Electromagnetic Heating | same, with k(T), PID on a pyrometer and felt ageing |
+| Surface-to-Surface Radiation (diffuse) | effective conductivity in cavities plus aperture view factors; **next: view-factor radiosity in the growth cavity** (the Leoben paper shows hemicube vs ray shooting matters) |
+| Laminar Flow with gravity (buoyancy) | not solved; the Rayleigh number shows it is negligible at growth pressure |
+| Transport of Diluted Species, one lumped species, tabulated deposition rate | three species with thermochemistry, Stefan flow, Si/C activities, reactive walls |
+| Boundary ODE for layer thickness | boule thickness per column, cavity cells convert to crystal |
+| Solver: stationary MF, then transient MF + HT + flow + radiation, then + species | stationary induction re-solved when σ(T) drifts; implicit heat steps; quasi-steady transport at each output |
+
 ## Calibration status
 
 * **Furnace heat balance (private 144 mm furnace).** Material laws and knobs come from Studio 5's fit to
@@ -74,7 +113,30 @@ T, σ_v and rate, to a relative 1e-5 or better.
   13 mm at the edge.
 * **Edge energy and x_s:** priors (see the physics-corrections note).
 
-## Studio
+## Studio 7
+
+The front screen is a live 3D cutaway of the furnace (three.js r147, bundled in the HTML so it works offline).
+It is built from the region grid of whatever drawing is loaded:
+
+* revolved surfaces where solids meet gas or the outside, with section planes coloured from the temperature field
+* black-body glow and bloom
+* glass quartz and a pulsing coil whose brightness follows the generator power
+* vapour particles (Si violet, Si₂C cyan, SiC₂ amber) that follow the computed −∇p of each species
+* the boule growing under the seed
+
+During a run, the engine streams frames every 0.5 h of simulated time. The **risk HUD** shows:
+
+* seed temperature, growth rate, boule thickness
+* SiC supersaturation
+* polytype risk (expected 2D nuclei so far)
+* Si-droplet risk (a_Si) and graphite-inclusion risk (a_C)
+* front shape (edge/centre rate)
+* Si uptake by the walls
+
+Event toasts mark stage changes, regime flips and milestones. Afterwards the timeline scrubs or replays the run.
+The Studio 6 instruments live under **Analyze**, which adds charts for a_C, a_Si and the silicon budget.
+
+## Studio 6 (Analyze tab)
 
 `studio/dist/SiC_Growth_Studio.html` is one self-contained file. Open it directly (browser engine, runs in a
 Web Worker) or run `sic-pvt studio` (Python engine, local server; the header chip turns green).

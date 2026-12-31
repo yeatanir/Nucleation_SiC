@@ -15,10 +15,10 @@ try {
   const src = document.getElementById('engine-src').textContent + `
 self.onmessage = e => { const m = e.data; try {
   if (m.cmd === 'steady') postMessage({ id: m.id, type: 'done', res: SiCEngine.steadyCase(m.spec, m.T, m.P) });
-  else if (m.cmd === 'run') { let last = 0; const res = SiCEngine.runCase(m.spec, m.opts || {}, (f, row) => { const now = Date.now(); if (now - last > 150 || f >= 1) { last = now; postMessage({ id: m.id, type: 'progress', f, row }); } }); postMessage({ id: m.id, type: 'done', res }); }
+  else if (m.cmd === 'run') { let last = 0; const res = SiCEngine.runCase(m.spec, m.opts || {}, (f, row, snap) => { const now = Date.now(); if (snap || now - last > 120 || f >= 1) { last = now; postMessage({ id: m.id, type: 'progress', f, row, snap: snap || null }); } }); postMessage({ id: m.id, type: 'done', res }); }
 } catch (err) { postMessage({ id: m.id, type: 'error', error: String(err && err.stack || err) }); } };`;
   worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-  worker.onmessage = e => { const m = e.data, j = jobs.get(m.id); if (!j) return; if (m.type === 'progress') j.progress && j.progress(m.f, m.row); else { jobs.delete(m.id); m.type === 'done' ? j.resolve(m.res) : j.reject(new Error(m.error)); } };
+  worker.onmessage = e => { const m = e.data, j = jobs.get(m.id); if (!j) return; if (m.type === 'progress') j.progress && j.progress(m.f, m.row, m.snap); else { jobs.delete(m.id); m.type === 'done' ? j.resolve(m.res) : j.reject(new Error(m.error)); } };
   worker.onerror = () => { worker = null; };
 } catch (e) { worker = null; }
 function callBrowser(cmd, payload, progress) {
@@ -60,11 +60,11 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 function selectFurnace(k) {
   S.cur = S.furnaces[k]; $('#furnaceSel').value = k; S.sel = null; S.steady = null; S.result = S.cur.result || null; S.grid = null;
   if (S.cur.spec.recipe && S.cur.spec.recipe.Tset) { $('#st_T').value = S.cur.spec.recipe.Tset; $('#st_P').value = S.cur.spec.recipe.Pgrow ?? 267; }
-  regrid(); renderSettings(); renderRecipe(); renderAll();
+  regrid(); renderSettings(); renderRecipe(); renderAll(); Play.onFurnace();
 }
 function regrid() { try { S.grid = GE.regionGridFor(S.cur.spec); S.gridErr = null; } catch (e) { S.grid = null; S.gridErr = e.message; } resolveCur(); }
 function resolveCur() { S.geo = S.grid ? GE.resolve(S.cur.spec, MAT, S.grid) : null; }
-function specChanged(kind) { S.steady = null; if (kind === 'grid') regrid(); else resolveCur(); S.cur.dirty = true; renderFurnacePage(); }
+function specChanged(kind) { S.steady = null; if (kind === 'grid') regrid(); else resolveCur(); S.cur.dirty = true; renderFurnacePage(); Play.onFurnace(true); }
 
 // ------------------------------------------------------------------ geometry canvas
 function fitCanvas(cv) { const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = +cv.getAttribute('height'); if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px'; } const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); return { ctx, w, h }; }
@@ -80,10 +80,11 @@ const CMAPS = {
   div: [[0, [49, 54, 149]], [0.5, [247, 247, 247]], [1, [165, 0, 38]]],
 };
 function cmap(name, t) { const st = CMAPS[name]; t = Math.min(1, Math.max(0, t)); let k = 0; while (k < st.length - 2 && t > st[k + 1][0]) k++; const [ta, ca] = st[k], [tb, cb] = st[k + 1], u = (t - ta) / (tb - ta); return `rgb(${Math.round(lerp(ca[0], cb[0], u))},${Math.round(lerp(ca[1], cb[1], u))},${Math.round(lerp(ca[2], cb[2], u))})`; }
-function mixWhite(col, a) {
+function mixWhite(col, a) {   // blend toward the dark panel colour (name kept from Studio 6)
   let r, g, b; if (col[0] === '#') { const n = parseInt(col.slice(1), 16); r = n >> 16; g = (n >> 8) & 255; b = n & 255; } else { [r, g, b] = col.match(/\d+/g).map(Number); }
-  const m = v => Math.round(255 - (255 - v) * a); return `rgb(${m(r)},${m(g)},${m(b)})`;
+  const bg = [17, 23, 32], m = (v, q) => Math.round(bg[q] + (v - bg[q]) * a); return `rgb(${m(r, 0)},${m(g, 1)},${m(b, 2)})`;
 }
+const THEME = { text: '#8d99a8', ink: '#e7edf5', grid: '#1b232e', frame: '#2a3542', gas: '#16202b', cavity: '#1a2a3a', axis: '#5d6876' };
 function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 
 function drawGeo(cv, opts) {
@@ -99,7 +100,7 @@ function drawGeo(cv, opts) {
     }
   }
   // region outlines
-  const reg = opts.region; ctx.strokeStyle = 'rgba(31,35,40,.55)'; ctx.lineWidth = 0.8; ctx.beginPath();
+  const reg = opts.region; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 0.8; ctx.beginPath();
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NR; i++) { const k = j * NR + i;
     if (i + 1 < NR && reg[k] !== reg[k + 1]) { ctx.moveTo(M.X(rf[i + 1]), M.Y(zf[j])); ctx.lineTo(M.X(rf[i + 1]), M.Y(zf[j + 1])); }
     if (j + 1 < NZ && reg[k] !== reg[k + NR]) { ctx.moveTo(M.X(rf[i]), M.Y(zf[j + 1])); ctx.lineTo(M.X(rf[i + 1]), M.Y(zf[j + 1])); } }
@@ -112,8 +113,8 @@ function drawGeo(cv, opts) {
       if (j === 0 || reg[k - NR] !== reg[k]) { ctx.moveTo(M.X(rf[i]), M.Y(zf[j])); ctx.lineTo(M.X(rf[i + 1]), M.Y(zf[j])); } }
     ctx.stroke(); }
   // axis and scale
-  ctx.setLineDash([5, 4]); ctx.strokeStyle = '#6b7178'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(M.X(0), M.Y(zf[0]) + 6); ctx.lineTo(M.X(0), M.Y(zf[NZ]) - 6); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = '#6b7178'; ctx.font = '11px system-ui'; const bar = niceStep((rf[NR]) / 3); ctx.fillRect(M.X(0), h - 14, bar * M.s, 2); ctx.fillText(`${bar} mm`, M.X(0) + bar * M.s + 6, h - 9);
+  ctx.setLineDash([5, 4]); ctx.strokeStyle = THEME.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(M.X(0), M.Y(zf[0]) + 6); ctx.lineTo(M.X(0), M.Y(zf[NZ]) - 6); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = THEME.text; ctx.font = '11px system-ui'; const bar = niceStep((rf[NR]) / 3); ctx.fillRect(M.X(0), h - 14, bar * M.s, 2); ctx.fillText(`${bar} mm`, M.X(0) + bar * M.s + 6, h - 9);
   if (opts.marks) opts.marks(ctx, M);
   return M;
 }
@@ -127,18 +128,18 @@ function geoColor() {
   if (mode !== 'material' && st) {
     const v = mode === 'T' ? st.T_K : st.Q_W_m3; let lo = Infinity, hi = -Infinity;
     for (let k = 0; k < v.length; k++) if (v[k] > 0) { lo = Math.min(lo, v[k]); hi = Math.max(hi, v[k]); }
-    if (mode === 'Q') { const lv = v.map(x => x > 0 ? Math.log10(x) : NaN); lo = Math.max(...lv.filter(isFinite)) - 4; hi = Math.max(...lv.filter(isFinite)); return k => geo.material[k] === 'ambient' || geo.material[k] === 'coil' ? MAT[geo.material[k]].color : (lv[k] > lo ? cmap('heat', (lv[k] - lo) / (hi - lo)) : '#f1efe9'); }
-    return k => v[k] > 0 ? cmap('heat', (v[k] - lo) / (hi - lo)) : MAT[geo.material[k]].color;
+    if (mode === 'Q') { const lv = v.map(x => x > 0 ? Math.log10(x) : NaN); lo = Math.max(...lv.filter(isFinite)) - 4; hi = Math.max(...lv.filter(isFinite)); return k => geo.material[k] === 'ambient' ? null : geo.material[k] === 'coil' ? MAT.coil.color : (lv[k] > lo ? cmap('heat', (lv[k] - lo) / (hi - lo)) : '#151c26'); }
+    return k => v[k] > 0 ? cmap('heat', (v[k] - lo) / (hi - lo)) : (geo.material[k] === 'ambient' ? null : (geo.material[k] === 'gas' ? THEME.gas : MAT[geo.material[k]].color));
   }
-  return k => { const m = geo.material[k], ro = geo.role[k]; let col = MAT[m].color; if (ro === 'growth_cavity') col = '#eef3f8'; return col; };
+  return k => { const m = geo.material[k], ro = geo.role[k]; if (m === 'ambient') return null; let col = MAT[m].color; if (m === 'gas') col = THEME.gas; if (ro === 'growth_cavity') col = THEME.cavity; return col; };
 }
 function renderGeo() {
   const cv = $('#geo');
   geoM = drawGeo(cv, { grid: S.grid, region: S.grid ? S.grid.region : null, color: S.geo ? geoColor() : () => null, selected: S.sel,
-    marks: (ctx, M) => { const sp = S.cur.spec.pyrometers || {}; ctx.fillStyle = '#d9622b'; ctx.font = '11px system-ui';
+    marks: (ctx, M) => { const sp = S.cur.spec.pyrometers || {}; ctx.fillStyle = '#ff8a3c'; ctx.font = '11px system-ui';
       for (const [nm, p] of Object.entries(sp)) { const pt = p.point || p, x = M.X(pt[0]), y = M.Y(pt[1]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 6, y + (p.look === 'up' ? 9 : -9)); ctx.lineTo(x - 6, y + (p.look === 'up' ? 9 : -9)); ctx.fill(); ctx.fillText(`${nm} pyrometer`, x + 9, y + (p.look === 'up' ? 14 : -6)); } } });
   const used = S.geo ? [...new Set(S.geo.material)].filter(m => m !== 'ambient') : [];
-  $('#geoLegend').innerHTML = used.map(m => `<span><i style="background:${MAT[m].color}"></i>${MAT[m].label}</span>`).join('') + (S.geo ? `<span><i style="background:#eef3f8"></i>growth cavity</span>` : '');
+  $('#geoLegend').innerHTML = used.filter(m => m !== 'gas').map(m => `<span><i style="background:${MAT[m].color}"></i>${MAT[m].label}</span>`).join('') + (S.geo ? `<span><i style="background:${THEME.gas}"></i>gas</span><span><i style="background:${THEME.cavity}"></i>growth cavity</span>` : '');
   $('#geoTitle').textContent = S.cur.name;
   $('#geoInfo').textContent = S.grid ? `${S.grid.NR} × ${S.grid.NZ} cells · ${S.grid.info.length - 1} regions` : '';
   $('#geoHint').textContent = S.geoMode === 'material' ? 'Click a region to edit it.' : (S.steady ? 'Steady-state field. Click a region to edit it.' : 'Solve a steady state first (right).');
@@ -171,11 +172,12 @@ function renderRegionTable() {
   $('#regTable').innerHTML = `<tr><th>id</th><th>material</th><th>role</th><th class="num">mm²</th><th>label</th></tr>` + rows.join('');
   $('#regCount').textContent = `${rows.length}`;
 }
-const SETTINGS = [['#s_freq', 'coil.frequency_hz', 1e-3], ['#s_pmax', 'coil.max_power_W', 1e-3], ['#s_eff', 'coil.efficiency', 1], ['#s_shift', 'coil.shift_mm', 1], ['#s_feltk', 'thermal.felt_k_scale', 1], ['#s_age', 'ageing.rate_per_h', 1], ['#s_offcut', 'process.offcut_deg', 1], ['#s_alpha', 'process.condensation_coefficient', 1], ['#s_hr', 'grid.max_cell_mm.0', 1], ['#s_hz', 'grid.max_cell_mm.1', 1]];
-const DEFAULTS = { 'coil.frequency_hz': 1e4, 'coil.max_power_W': 49500, 'coil.efficiency': 0.58, 'coil.shift_mm': 0, 'thermal.felt_k_scale': 0.8, 'ageing.rate_per_h': 0.07, 'process.offcut_deg': 4, 'process.condensation_coefficient': 0.1, 'grid.max_cell_mm.0': 3.6, 'grid.max_cell_mm.1': 4.2 };
+const SETTINGS = [['#s_freq', 'coil.frequency_hz', 1e-3], ['#s_pmax', 'coil.max_power_W', 1e-3], ['#s_eff', 'coil.efficiency', 1], ['#s_shift', 'coil.shift_mm', 1], ['#s_feltk', 'thermal.felt_k_scale', 1], ['#s_age', 'ageing.rate_per_h', 1], ['#s_offcut', 'process.offcut_deg', 1], ['#s_alpha', 'process.condensation_coefficient', 1], ['#s_wstick', 'process.wall_sticking', 1], ['#s_wperm', 'process.wall_permeance_m_s', 1], ['#s_hr', 'grid.max_cell_mm.0', 1], ['#s_hz', 'grid.max_cell_mm.1', 1]];
+const DEFAULTS = { 'coil.frequency_hz': 1e4, 'coil.max_power_W': 49500, 'coil.efficiency': 0.58, 'coil.shift_mm': 0, 'thermal.felt_k_scale': 0.8, 'ageing.rate_per_h': 0.07, 'process.offcut_deg': 4, 'process.condensation_coefficient': 0.1, 'process.wall_sticking': 0.02, 'process.wall_permeance_m_s': 1e-3, 'grid.max_cell_mm.0': 3.6, 'grid.max_cell_mm.1': 4.2 };
 function getPath(o, p) { return p.split('.').reduce((a, k) => a == null ? undefined : a[k], o); }
 function setPath(o, p, v) { const ks = p.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++) { if (a[ks[i]] == null) a[ks[i]] = /^\d+$/.test(ks[i + 1]) ? [3.6, 4.2] : {}; a = a[ks[i]]; } a[ks[ks.length - 1]] = v; }
-function renderSettings() { for (const [sel, p, sc] of SETTINGS) { const v = getPath(S.cur.spec, p) ?? DEFAULTS[p]; $(sel).value = +(v * sc).toPrecision(6); } }
+function renderSettings() { for (const [sel, p, sc] of SETTINGS) { const v = getPath(S.cur.spec, p) ?? DEFAULTS[p]; $(sel).value = +(v * sc).toPrecision(6); }
+  const pr = S.cur.spec.process || {}; $('#s_surf').value = pr.surface_model || 'stoichiometric'; $('#s_wall').value = pr.wall_condition || 'reactive'; }
 function renderFurnacePage() { renderGeo(); renderInspector(); renderProblems(); renderRegionTable(); renderSteadyOut(); }
 function renderSteadyOut() {
   const r = S.steady, el = $('#steadyOut'); if (!r) { el.innerHTML = '<span class="muted">Solves heat transfer and vapour transport at a fixed setpoint: power, temperatures, σ_v and growth rate at the seed.</span>'; $('#steadyInfo').textContent = ''; return; }
@@ -225,36 +227,36 @@ async function doRun() {
   if (S.busy || !S.geo) return; if (S.geo.problems.some(p => /seed|source|coil|cavity/.test(p))) { $('#runStatus').textContent = 'fix the checks on the Furnace tab first'; return; }
   S.busy = true; $('#runBtn').disabled = true; const t0 = performance.now(); $('#runBar').style.width = '0%'; $('#runStatus').textContent = 'starting…';
   try {
-    S.result = await runCall(S.cur.spec, { output_every_h: 0.25, fields_every_h: 1 }, (f, row) => { $('#runBar').style.width = `${(100 * f).toFixed(1)}%`; $('#runStatus').textContent = `${(100 * f).toFixed(0)}% · t = ${fmt(row.t_h, 1)} h · ${row.stage || ''}`; });
+    S.result = await runCall(S.cur.spec, { output_every_h: 0.5, fields_every_h: 0.5 }, (f, row, snap) => { $('#runBar').style.width = `${(100 * f).toFixed(1)}%`; $('#runStatus').textContent = `${(100 * f).toFixed(0)}% · t = ${fmt(row.t_h, 1)} h · ${row.stage || ''}`; Play.live(f, row, snap); });
     S.result.engine = S.result.engine || S.engine; S.cur.result = S.result;
     $('#runStatus').textContent = `done in ${((performance.now() - t0) / 1000).toFixed(1)} s (${S.result.engine})`; $('#runBar').style.width = '100%';
   } catch (e) { $('#runStatus').textContent = 'error: ' + e.message.split('\n')[0]; console.error(e); }
-  S.busy = false; $('#runBtn').disabled = false; renderResults();
+  S.busy = false; $('#runBtn').disabled = false; renderResults(); Play.done();
 }
 
 // ------------------------------------------------------------------ charts
 function chart(cv, cfg) {
   const { ctx, w, h } = fitCanvas(cv); ctx.clearRect(0, 0, w, h); const L = 48, Rm = cfg.right ? 48 : 14, T = 28, B = 30, pw = w - L - Rm, ph = h - T - B;
   const ser = cfg.series.filter(s => s.x && s.x.length), all = side => ser.filter(s => (s.axis || 'l') === side).flatMap(s => s.y.filter(v => v != null && isFinite(v)));
-  if (!ser.length) { ctx.fillStyle = '#9aa0a6'; ctx.font = '12px system-ui'; ctx.fillText(cfg.empty || 'run a recipe to see this', L, T + 20); return; }
+  if (!ser.length) { ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText(cfg.empty || 'run a recipe to see this', L, T + 20); return; }
   const xs = ser.flatMap(s => s.x), x0 = cfg.xlim ? cfg.xlim[0] : Math.min(...xs), x1 = cfg.xlim ? cfg.xlim[1] : Math.max(...xs);
   const rng = (vals, lim, log) => { if (lim) return lim; if (!vals.length) return [0, 1]; let a = Math.min(...vals), b = Math.max(...vals); if (log) { a = Math.max(a, b * 1e-6); return [Math.log10(a), Math.log10(b)]; } if (a === b) { a -= 1; b += 1; } const p = (b - a) * 0.06; return [cfg.zero ? Math.min(0, a) : a - p, b + p]; };
   const [l0, l1] = rng(all('l'), cfg.ylim, cfg.log), [r0, r1] = rng(all('r'), cfg.ylim2, false);
   const X = x => L + (x - x0) / (x1 - x0 || 1) * pw, Yl = y => T + ph - ((cfg.log ? Math.log10(Math.max(y, 1e-300)) : y) - l0) / (l1 - l0 || 1) * ph, Yr = y => T + ph - (y - r0) / (r1 - r0 || 1) * ph;
-  ctx.font = '11px system-ui'; ctx.fillStyle = '#6b7178'; ctx.strokeStyle = '#ecebe7'; ctx.lineWidth = 1;
+  ctx.font = '11px system-ui'; ctx.fillStyle = THEME.text; ctx.strokeStyle = THEME.grid; ctx.lineWidth = 1;
   for (const v of ticks(l0, l1, 4)) { const y = T + ph - (v - l0) / (l1 - l0) * ph; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke(); ctx.textAlign = 'right'; ctx.fillText(cfg.log ? `1e${v}` : tickLabel(v), L - 6, y + 4); }
   if (cfg.right) for (const v of ticks(r0, r1, 4)) { const y = T + ph - (v - r0) / (r1 - r0) * ph; ctx.textAlign = 'left'; ctx.fillText(tickLabel(v), L + pw + 6, y + 4); }
   for (const v of ticks(x0, x1, 6)) { const x = X(v); ctx.textAlign = 'center'; ctx.fillText(tickLabel(v), x, T + ph + 16); }
   ctx.textAlign = 'left'; if (cfg.xlabel) { ctx.fillText(cfg.xlabel, L + pw - ctx.measureText(cfg.xlabel).width, h - 2); }
-  ctx.strokeStyle = '#cfccc5'; ctx.strokeRect(L, T, pw, ph);
+  ctx.strokeStyle = THEME.frame; ctx.strokeRect(L, T, pw, ph);
   for (const s of ser) { const Y = (s.axis || 'l') === 'r' ? Yr : Yl; ctx.strokeStyle = s.color; ctx.lineWidth = s.width || 1.6; ctx.setLineDash(s.dash || []); ctx.beginPath(); let pen = false;
     for (let k = 0; k < s.x.length; k++) { const v = s.y[k]; if (v == null || !isFinite(v) || (cfg.log && v <= 0)) { pen = false; continue; } const px = X(s.x[k]), py = Y(v); if (px < L - 1 || px > L + pw + 1) { pen = false; continue; } pen ? ctx.lineTo(px, py) : ctx.moveTo(px, py); pen = true; }
     ctx.stroke(); ctx.setLineDash([]); if (s.dots) { ctx.fillStyle = s.color; for (let k = 0; k < s.x.length; k++) if (isFinite(s.y[k])) { ctx.beginPath(); ctx.arc(X(s.x[k]), Y(s.y[k]), 2.2, 0, 7); ctx.fill(); } } }
-  if (cfg.vline != null) { ctx.strokeStyle = '#1f2328'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(X(cfg.vline), T); ctx.lineTo(X(cfg.vline), T + ph); ctx.stroke(); ctx.setLineDash([]); }
-  let lx = L; for (const s of ser) if (s.label) { ctx.fillStyle = s.color; ctx.fillRect(lx, 9, 14, 3); ctx.fillStyle = '#33383d'; ctx.textAlign = 'left'; ctx.fillText(s.label, lx + 18, 14); lx += 26 + ctx.measureText(s.label).width; }
+  if (cfg.vline != null) { ctx.strokeStyle = THEME.ink; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(X(cfg.vline), T); ctx.lineTo(X(cfg.vline), T + ph); ctx.stroke(); ctx.setLineDash([]); }
+  let lx = L; for (const s of ser) if (s.label) { ctx.fillStyle = s.color; ctx.fillRect(lx, 9, 14, 3); ctx.fillStyle = THEME.ink; ctx.textAlign = 'left'; ctx.fillText(s.label, lx + 18, 14); lx += 26 + ctx.measureText(s.label).width; }
 }
 function ticks(a, b, n) { const sp = b - a || 1, s0 = sp / n, p = 10 ** Math.floor(Math.log10(s0)), st = [1, 2, 2.5, 5, 10].map(k => k * p).find(s => s >= s0); const o = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) o.push(+v.toPrecision(10)); return o; }
-function tickLabel(v) { const a = Math.abs(v); return a !== 0 && (a < 1e-3 || a >= 1e5) ? v.toExponential(0) : +v.toPrecision(4) + ''; }
+function tickLabel(v) { const a = Math.abs(v); return a !== 0 && (a < 1e-3 || a >= 1e5) ? v.toExponential(1).replace('.0e', 'e') : +v.toPrecision(4) + ''; }
 
 // ------------------------------------------------------------------ results
 function renderResults() { renderRunCharts(); renderTiles(); setupFields(); setupSeed(); }
@@ -267,13 +269,15 @@ function renderRunCharts() {
   const r = S.result, sr = r ? r.series : [], t = sr.map(x => x.t_h), lg = S.cur.log, py = Object.keys(sr[0] || {}).filter(k => /^pyro_.*_K$/.test(k));
   const C = v => v == null ? null : v - 273.15, seriesT = [];
   py.forEach((k, q) => seriesT.push({ x: t, y: sr.map(x => C(x[k])), color: q ? '#8a6d3b' : '#d9622b', label: k.replace(/^pyro_|_K$/g, '') + ' pyrometer' }));
-  if (sr.length) { seriesT.push({ x: t, y: sr.map(x => C(x.Tsp_K)), color: '#1f2328', dash: [4, 3], width: 1, label: 'setpoint' }); seriesT.push({ x: t, y: sr.map(x => C(x.seed_T_K)), color: '#2e8b62', label: 'seed (true)' }); }
-  if (lg) seriesT.push({ x: lg.t, y: lg.pyro, color: '#9aa0a6', width: 1, label: 'log pyrometer' });
+  if (sr.length) { seriesT.push({ x: t, y: sr.map(x => C(x.Tsp_K)), color: '#e7edf5', dash: [4, 3], width: 1, label: 'setpoint' }); seriesT.push({ x: t, y: sr.map(x => C(x.seed_T_K)), color: '#33e0a6', label: 'seed (true)' }); }
+  if (lg) seriesT.push({ x: lg.t, y: lg.pyro, color: '#8d99a8', width: 1, label: 'log pyrometer' });
   chart($('#chT'), { series: seriesT, xlabel: 'h' });
-  const sP = [{ x: t, y: sr.map(x => x.generator_W / 1e3), color: '#d9622b', label: 'model' }]; if (lg && lg.kw) sP.push({ x: lg.t, y: lg.kw, color: '#9aa0a6', width: 1, label: 'log' });
+  const sP = [{ x: t, y: sr.map(x => x.generator_W / 1e3), color: '#ff8a3c', label: 'model' }]; if (lg && lg.kw) sP.push({ x: lg.t, y: lg.kw, color: '#8d99a8', width: 1, label: 'log' });
   chart($('#chP'), { series: sP, xlabel: 'h', zero: true });
-  chart($('#chS'), { series: [{ x: t, y: sr.map(x => x.sigma_v_center), color: '#3d6ea8', label: 'centre' }, { x: t, y: sr.map(x => x.sigma_v_edge), color: '#8fb3db', label: 'edge' }], xlabel: 'h', zero: true });
-  chart($('#chG'), { series: [{ x: t, y: sr.map(x => x.rate_center_mm_h), color: '#2e8b62', label: 'rate, centre (mm/h)' }, { x: t, y: sr.map(x => x.thickness_center_mm), color: '#1f2328', axis: 'r', label: 'thickness (mm)' }], xlabel: 'h', right: true, zero: true });
+  chart($('#chS'), { series: [{ x: t, y: sr.map(x => x.sigma_v_center), color: '#43d9ff', label: 'centre' }, { x: t, y: sr.map(x => x.sigma_v_edge), color: '#2b7fa6', label: 'edge' }], xlabel: 'h', zero: true });
+  chart($('#chG'), { series: [{ x: t, y: sr.map(x => x.rate_center_mm_h), color: '#33e0a6', label: 'rate, centre (mm/h)' }, { x: t, y: sr.map(x => x.thickness_center_mm), color: '#e7edf5', axis: 'r', label: 'thickness (mm)' }], xlabel: 'h', right: true, zero: true });
+  chart($('#chA'), { series: [{ x: t, y: sr.map(x => x.a_C_center), color: '#ffc04d', label: 'a_C centre' }, { x: t, y: sr.map(x => x.a_C_edge), color: '#ff8a3c', label: 'a_C edge' }, { x: t, y: sr.map(x => x.a_Si_max), color: '#8f7bff', label: 'a_Si max' }], xlabel: 'h', ylim: [0, 1.05] });
+  chart($('#chW'), { series: [{ x: t, y: sr.map(x => x.Si_wall_uptake_mol_s), color: '#8f7bff', label: 'wall uptake' }, { x: t, y: sr.map(x => x.Si_leak_mol_s), color: '#43d9ff', label: 'leak' }], xlabel: 'h', zero: true });
 }
 
 // ---- fields
@@ -295,21 +299,21 @@ function fieldData() {
 }
 function renderFields() {
   const d = fieldData(), cv = $('#fld');
-  if (!d) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = '#9aa0a6'; ctx.font = '12px system-ui'; ctx.fillText('Run a recipe (Run tab) to see the fields.', 20, 30); $('#fldTime').textContent = ''; chart($('#fldAxis'), { series: [] }); return; }
+  if (!d) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText('Run a recipe to see the fields.', 20, 30); $('#fldTime').textContent = ''; chart($('#fldAxis'), { series: [] }); return; }
   const fin = [...d.v].filter(isFinite);
-  if (!fin.length) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = '#6b7178'; ctx.font = '12px system-ui'; ctx.fillText(`No ${S.fldMode === 'T' || S.fldMode === 'Q' ? 'data' : 'vapour field'} at t = ${fmt(d.snap.t_h, 1)} h: transport is solved while the seed is above 1700 °C. Move the slider into the growth phase.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
+  if (!fin.length) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText(`No ${S.fldMode === 'T' || S.fldMode === 'Q' ? 'data' : 'vapour field'} at t = ${fmt(d.snap.t_h, 1)} h: transport is solved while the seed is above 1700 °C. Move the slider into the growth phase.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
   let lo = Math.min(...fin), hi = Math.max(...fin); const name = S.fldMode === 'S' ? 'div' : (S.fldMode === 'SiC2' || S.fldMode === 'Si') ? 'vap' : 'heat';
   if (S.fldMode === 'Q') lo = hi - 4; if (S.fldMode === 'S') { const m = Math.max(Math.abs(lo), Math.abs(hi)) || 1e-3; lo = -m; hi = m; }
   const g = { rf: d.g.rf_mm, zf: d.g.zf_mm, NR: d.g.NR, NZ: d.g.NZ };
-  S.fldMap = drawGeo(cv, { grid: g, region: d.g.region, color: k => isFinite(d.v[k]) ? cmap(name, (d.v[k] - lo) / (hi - lo || 1)) : (d.mats[d.mi[k]] === 'ambient' ? null : (d.mats[d.mi[k]] === 'coil' ? MAT.coil.color : '#f1efe9')) });
+  S.fldMap = drawGeo(cv, { grid: g, region: d.g.region, color: k => isFinite(d.v[k]) ? cmap(name, (d.v[k] - lo) / (hi - lo || 1)) : (d.mats[d.mi[k]] === 'ambient' ? null : (d.mats[d.mi[k]] === 'coil' ? MAT.coil.color : '#151c26')) });
   S.fldRange = [lo, hi, name, d];
   $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`;
   const { ctx, w } = fitCanvas($('#fldBar')); ctx.clearRect(0, 0, w, 46); for (let x = 0; x < w; x++) { ctx.fillStyle = cmap(name, x / w); ctx.fillRect(x, 0, 1, 18); }
-  ctx.fillStyle = '#33383d'; ctx.font = '11px system-ui'; const lab = v => S.fldMode === 'Q' ? `1e${v.toFixed(1)} W/m³` : S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'S' ? v.toExponential(1) : `${v.toFixed(2)} Pa`;
+  ctx.fillStyle = THEME.ink; ctx.font = '11px system-ui'; const lab = v => S.fldMode === 'Q' ? `1e${v.toFixed(1)} W/m³` : S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'S' ? v.toExponential(1) : `${v.toFixed(2)} Pa`;
   ctx.textAlign = 'left'; ctx.fillText(lab(lo), 0, 34); ctx.textAlign = 'right'; ctx.fillText(lab(hi), w, 34);
   $('#fldNote').textContent = { T: 'True temperature (not pyrometer readings).', Q: 'Induction heat density, log scale over four decades.', SiC2: 'SiC₂ partial pressure in the growth cavity.', Si: 'Si partial pressure in the growth cavity.', S: 'Local carbon-carrier supersaturation (p_Si₂C + 2p_SiC₂)/(equilibrium at the local T) − 1; red = supersaturated, blue = undersaturated.' }[S.fldMode];
   const ax = []; for (let j = 0; j < g.NZ; j++) { const v = d.snap.T_K[j * g.NR]; if (v > 0) ax.push([(g.zf[j] + g.zf[j + 1]) / 2, v - 273.15]); }
-  chart($('#fldAxis'), { series: [{ x: ax.map(p => p[0]), y: ax.map(p => p[1]), color: '#d9622b', label: 'T(r=0)' }], xlabel: 'z (mm)' });
+  chart($('#fldAxis'), { series: [{ x: ax.map(p => p[0]), y: ax.map(p => p[1]), color: '#ff8a3c', label: 'T(r=0)' }], xlabel: 'z (mm)' });
 }
 
 // ---- seed & nucleation (kinetics re-evaluated in the page for either engine)
@@ -321,7 +325,7 @@ function setupSeed() {
 }
 function renderSeed() {
   const r = S.result, P = r ? r.seed_profiles : [];
-  if (!P.length) { ['#chSeedT', '#chSeedS', '#chSeedG', '#chMap'].forEach(s => chart($(s), { series: [], empty: 'run a recipe to see the seed' })); $('#nucTiles').innerHTML = ''; $('#seedTime').textContent = ''; return; }
+  if (!P.length) { ['#chSeedT', '#chSeedS', '#chSeedG', '#chSeedA', '#chMap'].forEach(s => chart($(s), { series: [], empty: 'run a recipe to see the seed' })); $('#nucTiles').innerHTML = ''; $('#seedTime').textContent = ''; return; }
   const kin = kinFromUI(), off = (S.cur.spec.process || {}).offcut_deg ?? 4, L = 2.51325e-10 / Math.tan(off * Math.PI / 180) * Math.max(1, +$('#k_mult').value), polys = ['4H', '6H', '3C'];
   const idx = +$('#seedSlider').value, pr = P[idx];
   // hazard over the whole run with the current parameters
@@ -332,25 +336,26 @@ function renderSeed() {
   $('#nucTiles').innerHTML = [[fmtE(haz['4H']), 'expected 4H 2D nuclei'], [fmtE(haz['6H']), 'expected 6H nuclei'], [fmtE(haz['3C']), 'expected 3C nuclei'], [fmt(100 * Math.exp(-tot), 1) + ' %', 'P(step flow only)'], [fmt(L * 1e9, 2) + ' nm', 'terrace width']].map(([b, l]) => `<div class="tile"><b>${b}</b><span>${l}</span></div>`).join('');
   $('#seedTime').textContent = `profile at t = ${fmt(pr.t_h, 2)} h`;
   const sm = pr.r_mm.map((_, i) => PH.localKinetics(Math.max(0, pr.sigma_v[i]), pr.T_K[i], L, kin, ['4H']).smax);
-  chart($('#chSeedT'), { series: [{ x: pr.r_mm, y: pr.T_K.map(v => v - 273.15), color: '#d9622b', label: 'front temperature' }], xlabel: 'r (mm)' });
-  chart($('#chSeedS'), { series: [{ x: pr.r_mm, y: pr.sigma_v.map(v => Math.max(v, 1e-6)), color: '#3d6ea8', label: 'σ_v' }, { x: pr.r_mm, y: sm.map(v => Math.max(v, 1e-8)), color: '#c2413b', label: 'σ_s,max (terrace centre)' }], xlabel: 'r (mm)', log: true });
+  chart($('#chSeedT'), { series: [{ x: pr.r_mm, y: pr.T_K.map(v => v - 273.15), color: '#ff8a3c', label: 'front temperature' }], xlabel: 'r (mm)' });
+  chart($('#chSeedS'), { series: [{ x: pr.r_mm, y: pr.sigma_v.map(v => Math.max(v, 1e-6)), color: '#43d9ff', label: 'σ_v' }, { x: pr.r_mm, y: sm.map(v => Math.max(v, 1e-8)), color: '#ff5a5f', label: 'σ_s,max (terrace centre)' }], xlabel: 'r (mm)', log: true });
   const b = r.boule, cols = b.seed_columns.map(i => [b.r_mm[i], b.thickness_mm[i]]);
-  chart($('#chSeedG'), { series: [{ x: pr.r_mm, y: pr.rate_mm_h, color: '#2e8b62', label: 'rate now (mm/h)' }, { x: cols.map(c => c[0]), y: cols.map(c => c[1]), color: '#1f2328', axis: 'r', label: 'final thickness (mm)' }], xlabel: 'r (mm)', right: true, zero: true });
+  chart($('#chSeedG'), { series: [{ x: pr.r_mm, y: pr.rate_mm_h, color: '#33e0a6', label: 'rate now (mm/h)' }, { x: cols.map(c => c[0]), y: cols.map(c => c[1]), color: '#e7edf5', axis: 'r', label: 'final thickness (mm)' }], xlabel: 'r (mm)', right: true, zero: true });
+  if (pr.a_C) chart($('#chSeedA'), { series: [{ x: pr.r_mm, y: pr.a_C, color: '#ffc04d', label: 'a_C' }, { x: pr.r_mm, y: pr.a_Si, color: '#8f7bff', label: 'a_Si' }], xlabel: 'r (mm)', ylim: [0, 1.05] });
   drawRegimeMap(pr, kin, off);
 }
 function drawRegimeMap(pr, kin, off) {
   const cv = $('#chMap'), { ctx, w, h } = fitCanvas(cv); ctx.clearRect(0, 0, w, h); const L0 = 48, T0 = 12, pw = w - L0 - 70, ph = h - T0 - 30, Tm = pr.T_K.reduce((a, b) => a + b, 0) / pr.T_K.length;
   const nx = 48, ny = 40, mx0 = 0, mx1 = Math.log10(64), sy0 = -3, sy1 = 1.3, bl = 2.51325e-10 / Math.tan(off * Math.PI / 180);
   for (let a = 0; a < nx; a++) for (let c = 0; c < ny; c++) { const m = 10 ** (mx0 + (a + 0.5) / nx * (mx1 - mx0)), s = 10 ** (sy0 + (c + 0.5) / ny * (sy1 - sy0)), rate = PH.localKinetics(s, Tm, m * bl, kin, ['4H']).rates['4H'] * 1e-4 * 3600, lv = rate > 0 ? Math.log10(rate) : -12;
-    ctx.fillStyle = lv < -6 ? '#f4f3ef' : cmap('heat', (lv + 6) / 14); ctx.fillRect(L0 + a * pw / nx, T0 + ph - (c + 1) * ph / ny, pw / nx + 1, ph / ny + 1); }
+    ctx.fillStyle = lv < -6 ? '#0f151d' : cmap('heat', (lv + 6) / 14); ctx.fillRect(L0 + a * pw / nx, T0 + ph - (c + 1) * ph / ny, pw / nx + 1, ph / ny + 1); }
   const X = m => L0 + (Math.log10(m) - mx0) / (mx1 - mx0) * pw, Y = s => T0 + ph - (Math.log10(Math.max(s, 1e-3)) - sy0) / (sy1 - sy0) * ph;
-  ctx.strokeStyle = '#cfccc5'; ctx.strokeRect(L0, T0, pw, ph); ctx.fillStyle = '#6b7178'; ctx.font = '11px system-ui';
+  ctx.strokeStyle = THEME.frame; ctx.strokeRect(L0, T0, pw, ph); ctx.fillStyle = THEME.text; ctx.font = '11px system-ui';
   for (const m of [1, 2, 4, 8, 16, 32, 64]) { ctx.textAlign = 'center'; ctx.fillText(m, X(m), T0 + ph + 14); }
   ctx.fillText('terrace width (× single bilayer)', L0 + pw / 2, h - 2);
   for (const e of [-3, -2, -1, 0, 1]) { ctx.textAlign = 'right'; ctx.fillText(`1e${e}`, L0 - 6, Y(10 ** e) + 4); }
   ctx.save(); ctx.translate(12, T0 + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('σ_v', 0, 0); ctx.restore();
-  const mult = Math.max(1, +$('#k_mult').value); ctx.fillStyle = '#1f6feb'; for (const s of pr.sigma_v) { ctx.beginPath(); ctx.arc(X(mult), Y(Math.max(s, 1e-3)), 3, 0, 7); ctx.fill(); }
-  for (let k = 0; k <= 7; k++) { const lv = -6 + 2 * k; ctx.fillStyle = cmap('heat', (lv + 6) / 14); ctx.fillRect(w - 58, T0 + ph - (k + 1) * ph / 8, 12, ph / 8); ctx.fillStyle = '#6b7178'; ctx.textAlign = 'left'; ctx.fillText(lv, w - 42, T0 + ph - k * ph / 8 - 2); }
+  const mult = Math.max(1, +$('#k_mult').value); ctx.fillStyle = '#4ea1ff'; for (const s of pr.sigma_v) { ctx.beginPath(); ctx.arc(X(mult), Y(Math.max(s, 1e-3)), 3, 0, 7); ctx.fill(); }
+  for (let k = 0; k <= 7; k++) { const lv = -6 + 2 * k; ctx.fillStyle = cmap('heat', (lv + 6) / 14); ctx.fillRect(w - 58, T0 + ph - (k + 1) * ph / 8, 12, ph / 8); ctx.fillStyle = THEME.text; ctx.textAlign = 'left'; ctx.fillText(lv, w - 42, T0 + ph - k * ph / 8 - 2); }
 }
 
 // ------------------------------------------------------------------ log import (CSV: time, pyrometer, power, pressure)
@@ -363,11 +368,21 @@ function parseLog(text, name) {
 }
 
 // ------------------------------------------------------------------ wiring
-function go(tab) { $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + tab)); if (tab === 'run') renderRunCharts(); if (tab === 'fields') renderFields(); if (tab === 'seed') renderSeed(); if (tab === 'furnace') renderGeo(); }
+const SUBS = ['furnace', 'run', 'fields', 'seed'];
+function go(tab) {
+  const top = SUBS.includes(tab) ? 'analyze' : tab;
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === top)); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + top));
+  if (top === 'analyze') { const sub = SUBS.includes(tab) ? tab : (S.sub || 'furnace'); S.sub = sub; $$('#subnav button').forEach(b => b.classList.toggle('on', b.dataset.sub === sub)); $$('.sub').forEach(p => p.classList.toggle('on', p.id === 'page-' + sub));
+    if (sub === 'run') renderRunCharts(); if (sub === 'fields') renderFields(); if (sub === 'seed') renderSeed(); if (sub === 'furnace') renderGeo(); }
+  if (top === 'play' && Play.scene) setTimeout(() => Play.scene.resize(), 0);
+}
 function setGeoMode(m) { S.geoMode = m; $$('#geoMode button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); renderGeo(); }
 function renderAll() { renderFurnacePage(); renderResults(); }
 function wire() {
   $$('#tabs button').forEach(b => b.onclick = () => go(b.dataset.tab));
+  $$('#subnav button').forEach(b => b.onclick = () => go(b.dataset.sub));
+  $('#s_surf').onchange = e => { S.cur.spec.process = S.cur.spec.process || {}; S.cur.spec.process.surface_model = e.target.value; specChanged(); };
+  $('#s_wall').onchange = e => { S.cur.spec.process = S.cur.spec.process || {}; S.cur.spec.process.wall_condition = e.target.value; specChanged(); };
   $('#furnaceSel').onchange = e => selectFurnace(+e.target.value);
   $$('#geoMode button').forEach(b => b.onclick = () => setGeoMode(b.dataset.m));
   $$('#fldMode button').forEach(b => b.onclick = () => { S.fldMode = b.dataset.m; $$('#fldMode button').forEach(x => x.classList.toggle('on', x === b)); renderFields(); });
@@ -388,7 +403,7 @@ function wire() {
   $('#fldSlider').oninput = renderFields; $('#seedSlider').oninput = renderSeed;
   ['#k_edge', '#k_xs', '#k_mult', '#k_es'].forEach(s => $(s).onchange = renderSeed);
   for (const [sel, p, sc] of SETTINGS) $(sel).onchange = e => { const v = +e.target.value / sc; if (!isFinite(v)) return; setPath(S.cur.spec, p, v); specChanged(/^grid/.test(p) ? 'grid' : ''); };
-  $('#recipeForm').onchange = e => { const k = e.target.dataset.k; if (!k) return; S.cur.spec.recipe = S.cur.spec.recipe || {}; S.cur.spec.recipe[k] = +e.target.value; };
+  $('#recipeForm').onchange = e => { const k = e.target.dataset.k; if (!k) return; S.cur.spec.recipe = S.cur.spec.recipe || {}; S.cur.spec.recipe[k] = +e.target.value; Play.syncConsole(); };
   $('#steadyBtn').onclick = doSteady; $('#runBtn').onclick = doRun;
   $('#saveSpec').onclick = () => { const s = clone(S.cur.spec); download((s.name || 'furnace').replace(/[^\w.-]+/g, '_') + '.furnace.json', JSON.stringify(s, null, 1)); };
   $('#saveDxf').onclick = () => { try { download((S.cur.spec.name || 'furnace').replace(/[^\w.-]+/g, '_') + '.dxf', dxfText(GE.specSegments(S.cur.spec)), 'application/dxf'); } catch (e) { alertBox(e.message); } };
@@ -405,6 +420,7 @@ function wire() {
 function alertBox(msg) { $('#problems').insertAdjacentHTML('afterbegin', `<div class="prob">${esc(msg)}</div>`); }
 function readFile(f) { if (!f) return; f.text().then(t => { try { importText(f.name, t); } catch (e) { go('furnace'); alertBox(e.message); } }); }
 
-wire(); loadExamples(); renderEngineChip(); detectPython();
-window.SiCStudio = { S, importText, doSteady, doRun, go };
+%%PLAY%%
+wire(); Play.init(); loadExamples(); renderEngineChip(); detectPython();
+window.SiCStudio = { S, importText, doSteady, doRun, go, Play };
 })();

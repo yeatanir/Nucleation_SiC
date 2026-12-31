@@ -1,41 +1,58 @@
-"""Quasi-steady vapour transport of Si, Si₂C and SiC₂ through argon in the growth cavity.
+"""Quasi-steady vapour transport of Si, Si₂C and SiC₂ through argon, with Si/C surface chemistry.
 
-For each species i (partial pressure p_i, Pa) on the gas cells of the growth cavity:
+Gas phase, for each species i (partial pressure p_i, Pa) on the gas cells of the growth cavity:
 
     ∇·( D_i/(R T (1 − x_v)) ∇p_i ) = 0
 
-D_i: Chapman–Enskog binary diffusivity in Ar (∝ T^1.5/P); the 1/(1 − x_v) factor is the Stefan-flow
-enhancement for vapour moving in one direction through stagnant argon (x_v = total vapour mole
-fraction, from the previous Picard iterate, capped at 0.9). Thermal diffusion is neglected.
+D_i: Chapman–Enskog binary diffusivity in Ar (∝ T^1.5/P); 1/(1 − x_v) is the Stefan-flow enhancement for
+vapour moving through stagnant argon (x_v = total vapour mole fraction, Picard-lagged, capped at 0.9).
 
-Boundaries (Hertz–Knudsen with condensation coefficient α):
-  source surfaces (role 'source'):  J_in  = α (p_i,eq(T_s) − p_i)/√(2π M_i R T_s)
-  crystal surfaces (sic_crystal):   J_out = α (p_i − p_i,eq(T_s))/√(2π M_i R T_s)
-  other walls: inert (zero flux), or 'equilibrium' (graphite wall buffered by SiC+C) via
-  ``process.wall_condition``.
-p_i,eq(T) are the SiC+C equilibrium pressures of :mod:`sic_pvt.source_thermodynamics`.
+Surfaces (Hertz–Knudsen, coupled to the Si and C activities as in the Leoben 2026 PVT model):
 
-Each species is solved independently (no Si:C stoichiometry constraint at the crystal surface);
-growth is taken as carbon-limited, with rate from the net carbon flux, consistent with
-:mod:`sic_pvt.surface_kinetics`.
+    J_i = α_i (p_i − p_i*)/√(2π M_i R T_s),   p_i* = K_i(T) a_Si^s_i a_C^c_i,   a_Si a_C = K_SiC(T)
+
+With the SiC+C equilibrium pressures p_i,eq (a_C = 1) this is p_i* = p_i,eq a_C^(c_i − s_i):
+Si and Si₂C scale as 1/a_C, SiC₂ as a_C.
+
+* source (role 'source'): graphite-buffered SiC, a_C = 1.
+* crystal (sic_crystal): **stoichiometric growth**. On every face a_C is solved so that Si and C deposit
+  1:1, Σ(s_i − c_i)J_i = 0. a_C is bounded by graphite (a_C = 1; if C still deposits in excess →
+  carbon-inclusion regime) and by liquid silicon (a_Si = 1, a_C = a_Si,eq/1; if Si still deposits in
+  excess → Si-droplet regime). ``process.surface_model = "carbon_limited"`` restores a_C = 1.
+* graphite walls (graphite, porous graphite, felt): **reactive**. They exchange with the vapour toward the
+  SiC+C equilibrium at the wall temperature (siliconisation: Si is taken up where p_Si > p_Si,eq(T_w)), with
+  sticking coefficient ``process.wall_sticking``. They also **leak** vapour through the porous crucible
+  at a permeance ``process.wall_permeance_m_s`` (J = k p/RT; outside vapour ≈ 0). TaC, quartz and other
+  solids are inert. ``process.wall_condition``: "reactive" (default) | "inert" | "equilibrium" (wall α = α).
+
+Outputs on the growth front: σ for SiC from the Si/SiC₂ pair, σ = √[(p_Si p_SiC₂)/(p_Si,eq p_SiC₂,eq)] − 1,
+which is independent of a_C along the SiC line. Also returned: the carbon-carrier σ (previous definition),
+a_C, a_Si, vapour C/Si, regime, and SiC growth rate = min(Si, C) deposition.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 
 import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
 from ..source_thermodynamics import GraphiteBufferedSiCSource
-from ..surface_kinetics import CARBON_ATOMS, MOLAR_MASS_KG_MOL, R_GAS, chapman_enskog_diffusivity_m2_s
+from ..surface_kinetics import MOLAR_MASS_KG_MOL, R_GAS, chapman_enskog_diffusivity_m2_s
 
 SPECIES = ("Si", "Si2C", "SiC2")
+SI_ATOMS = {"Si": 1, "Si2C": 2, "SiC2": 1}
+C_ATOMS = {"Si": 0, "Si2C": 1, "SiC2": 2}
+ACT_EXP = {s: C_ATOMS[s] - SI_ATOMS[s] for s in SPECIES}       # p* = p_eq · a_C^exp
 # Lennard-Jones parameters (Å, K). Si: Svehla (1962). Si2C and SiC2: estimates (registry status: assumed).
 LJ = {"Si": (2.910, 3036.0), "Si2C": (4.0, 500.0), "SiC2": (4.2, 300.0)}
 M_SIC = 40.0962e-3
 RHO_SIC = 3210.0
+REACTIVE_WALLS = ("graphite", "porous_graphite", "graphite_felt", "rigid_felt")
+# liquid-Si vapour pressure, Clausius–Clapeyron through the normal boiling point (3538 K, ΔH_vap 384 kJ/mol)
+SI_TB_K, SI_DHVAP = 3538.0, 384e3
 
 
 def diffusivity(species: str, T, P):
@@ -43,22 +60,45 @@ def diffusivity(species: str, T, P):
     return chapman_enskog_diffusivity_m2_s(T, P, m1=MOLAR_MASS_KG_MOL[species], sigma1_A=s, eps1_K=e)
 
 
+def p_si_liquid(T):
+    return 101325.0 * np.exp(-SI_DHVAP / R_GAS * (1.0 / np.asarray(T, float) - 1.0 / SI_TB_K))
+
+
+def a_si_sic_c(src, T):
+    """Si activity over SiC + C (a_C = 1) = lower bound of a_C on SiC (where a_Si = 1)."""
+    return float(src.partial_pressure_pa(T)["Si"] / p_si_liquid(T))
+
+
+def rayleigh_argon(T_mean, dT, L, P):
+    mu = 2.1e-5 * (T_mean / 300.0) ** 0.7
+    rho = P * 0.039948 / (R_GAS * T_mean)
+    k = 0.0177 * (T_mean / 300.0) ** 0.72
+    nu, alpha = mu / rho, k / (rho * 520.0)
+    return 9.81 * (1.0 / T_mean) * dT * L ** 3 / (nu * alpha)
+
+
 @dataclass
 class TransportResult:
     p: dict                 # species → (NZ, NR) partial pressure (NaN outside the cavity)
-    front: dict             # growth-front faces: r_mm, z_mm, T_K, p_face{species}, J{species}, J_C, sigma_v, rate_mm_h
+    front: dict             # {"faces": [...]} growth-front faces
     x_vapour: np.ndarray
-    source_flux_mol_s: float
-    deposit_flux_mol_s: float
+    source_flux_mol_s: float          # carbon atoms leaving the source
+    deposit_flux_mol_s: float         # carbon atoms into crystal faces
+    balance: dict = field(default_factory=dict)   # Si and C atom budgets (mol/s) by sink
+    rayleigh: float = 0.0
+    iterations: int = 0
 
 
 def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, alpha: float | None = None,
-                    picard: int = 3) -> TransportResult | None:
+                    max_iter: int = 80, tol: float = 3e-6) -> TransportResult | None:
     case, cg = furnace.case, furnace.cg
     src = source or GraphiteBufferedSiCSource()
     proc = furnace.spec.get("process", {})
-    a = float(proc.get("condensation_coefficient", 1.0) if alpha is None else alpha)
-    wall_eq = proc.get("wall_condition", "inert") == "equilibrium"
+    a = float(proc.get("condensation_coefficient", 0.1) if alpha is None else alpha)
+    wall_mode = proc.get("wall_condition", "reactive")
+    a_wall = a if wall_mode == "equilibrium" else float(proc.get("wall_sticking", 0.02))
+    k_leak = float(proc.get("wall_permeance_m_s", 1e-3)) if wall_mode != "inert" else 0.0
+    stoich = proc.get("surface_model", "stoichiometric") != "carbon_limited"
     cav = (cg.role == "growth_cavity") & case.gas
     if not cav.any():
         return None
@@ -70,93 +110,158 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
     n = int(cav.sum())
     src_cell = (cg.role == "source") & case.active
     xtal = (cg.material == "sic_crystal") & case.active
-    wall = case.active & ~cav & ~src_cell & ~xtal
+    wall_ok = case.active & ~cav & ~src_cell & ~xtal & np.isin(cg.material, REACTIVE_WALLS)
 
-    # boundary faces of cavity cells: (cavity flat idx, neighbour (j,i), area, half-distance, kind)
-    faces = []
-    for (dj, di, d) in ((0, 1, "e"), (0, -1, "w"), (1, 0, "n"), (-1, 0, "s")):
+    # boundary faces of cavity cells (vectorised)
+    FJ, FI, FJ2, FI2, FD = [], [], [], [], []
+    for (dj, di, d) in ((0, 1, 0), (0, -1, 1), (1, 0, 2), (-1, 0, 3)):
         J, I = np.nonzero(cav)
         jj, ii = J + dj, I + di
         ok = (jj >= 0) & (jj < NZ) & (ii >= 0) & (ii < NR)
         J, I, jj, ii = J[ok], I[ok], jj[ok], ii[ok]
-        nb_cav = cav[jj, ii]
-        J, I, jj, ii = J[~nb_cav], I[~nb_cav], jj[~nb_cav], ii[~nb_cav]
-        for j, i, j2, i2 in zip(J, I, jj, ii):
-            kind = "source" if src_cell[j2, i2] else "crystal" if xtal[j2, i2] else ("wall" if wall[j2, i2] else "none")
-            if kind == "none" or (kind == "wall" and not wall_eq):
-                continue
-            if d in "ew":
-                area = 2 * np.pi * (case.rf[i + 1] if d == "e" else case.rf[i]) * case.dz[j]
-                half = case.dr[i] / 2
-            else:
-                area = np.pi * (case.rf[i + 1] ** 2 - case.rf[i] ** 2)
-                half = case.dz[j] / 2
-            faces.append((idx[j, i], j, i, j2, i2, area, half, kind, d))
-
+        keep = ~cav[jj, ii]
+        FJ.append(J[keep]); FI.append(I[keep]); FJ2.append(jj[keep]); FI2.append(ii[keep]); FD.append(np.full(int(keep.sum()), d))
+    FJ, FI, FJ2, FI2, FD = map(np.concatenate, (FJ, FI, FJ2, FI2, FD))
+    kind = np.where(src_cell[FJ2, FI2], 0, np.where(xtal[FJ2, FI2], 1, np.where(wall_ok[FJ2, FI2], 2, -1)))
+    use = (kind >= 0) & ~((kind == 2) & (wall_mode == "inert"))
+    FJ, FI, FJ2, FI2, FD, kind = FJ[use], FI[use], FJ2[use], FI2[use], FD[use], kind[use]
+    radial = FD <= 1
+    area = np.where(radial, 2 * np.pi * np.where(FD == 0, case.rf[FI + 1], case.rf[FI]) * case.dz[FJ],
+                    np.pi * (case.rf[FI + 1] ** 2 - case.rf[FI] ** 2))
+    half = np.where(radial, case.dr[FI] / 2, case.dz[FJ] / 2)
+    Ts = T[FJ2, FI2].astype(float)
+    k = idx[FJ, FI]
+    nf = len(k)
+    peq_f = src.partial_pressure_pa(Ts)
+    PEQ = np.stack([np.asarray(peq_f[s_], float) for s_ in SPECIES], 1)               # (nf, 3)
+    EXP = np.array([ACT_EXP[s_] for s_ in SPECIES], float)
+    SI = np.array([SI_ATOMS[s_] for s_ in SPECIES], float)
+    CA = np.array([C_ATOMS[s_] for s_ in SPECIES], float)
+    MM = np.array([MOLAR_MASS_KG_MOL[s_] for s_ in SPECIES], float)
+    kHK = 1.0 / np.sqrt(2 * np.pi * MM[None, :] * R_GAS * Ts[:, None])
+    GR = np.where((kind == 2)[:, None], a_wall, a) * kHK
+    GL = np.where((kind == 2)[:, None], k_leak / (R_GAS * Ts)[:, None], 0.0) * np.ones((1, 3))
+    is_x = kind == 1
+    aCmin = np.where(is_x, src.partial_pressure_pa(Ts)["Si"] / p_si_liquid(Ts), 1.0)
+    # warm start from the previous call on this furnace: a_C by face position, x_v by cell
+    state = getattr(furnace, "_transport_state", None)
     peq_cells = src.partial_pressure_pa(np.where(cav, T, 2000.0))
-    x_v = np.clip(sum(peq_cells[s] for s in SPECIES) / P, 0.0, 0.9)
-    p_out = {}
-    front_rows = []
-    for _ in range(max(1, picard)):
-        p_out = {}
-        fluxes = {}
-        for s in SPECIES:
-            D = diffusivity(s, T, P) / np.maximum(1e-3, 1.0 - x_v)
-            g = D / (R_GAS * T)                         # mol/(m s Pa)
+    x_eq = np.where(cav, np.clip(sum(peq_cells[s_] for s_ in SPECIES) / P, 0.0, 0.9), 0.0)
+    aC = np.ones(nf)
+    x_v = x_eq
+    if state and state["x_v"].shape == cav.shape:
+        prev = state["aC"]
+        aC = np.array([prev.get((int(j), int(i), int(d)), 1.0) for j, i, d in zip(FJ, FI, FD)])
+        aC = np.clip(aC, aCmin, 1.0)
+        xp = state["x_v"]
+        x_v = np.where(cav & (xp > 0), np.clip(xp * min(1.0, state["P"] / P), 0.0, 0.9), x_eq)
+    A_e = 2 * np.pi * case.rf[None, 1:-1] * case.dz[:, None]
+    A_n = np.broadcast_to((np.pi * (case.rf[1:] ** 2 - case.rf[:-1] ** 2))[None, :], (NZ - 1, NR))
+    m_e = cav[:, :-1] & cav[:, 1:]
+    m_n = cav[:-1, :] & cav[1:, :]
+    aa, bb = idx[:, :-1][m_e], idx[:, 1:][m_e]
+    cc, dd = idx[:-1, :][m_n], idx[1:, :][m_n]
+    rows = np.concatenate([aa, bb, cc, dd]); cols = np.concatenate([bb, aa, dd, cc])
+    PC = np.zeros((nf, 3))
+    GI = np.zeros((nf, 3))
+    pc = {}
+    it = 0
+    def solve_species():
+        pstar = PEQ * np.where(is_x[:, None], aC[:, None] ** EXP[None, :], 1.0)
+        for q, s_ in enumerate(SPECIES):
+            g = diffusivity(s_, T, P) / np.maximum(1e-3, 1.0 - x_v) / (R_GAS * T)
+            G = (A_e / (case.dr[None, :-1] / (2 * g[:, :-1]) + case.dr[None, 1:] / (2 * g[:, 1:])))[m_e]
+            G2 = (A_n / (case.dz[:-1, None] / (2 * g[:-1, :]) + case.dz[1:, None] / (2 * g[1:, :])))[m_n]
             diag = np.zeros(n)
+            for (u, v, w) in ((aa, bb, G), (cc, dd, G2)):
+                np.add.at(diag, u, w); np.add.at(diag, v, w)
+            gi = g[FJ, FI] / half
+            GI[:, q] = gi
+            den = gi + GR[:, q] + GL[:, q]
+            np.add.at(diag, k, area * gi * (GR[:, q] + GL[:, q]) / den)
             rhs = np.zeros(n)
-            rows, cols, vals = [], [], []
-            # east
-            m = cav[:, :-1] & cav[:, 1:]
-            A_e = (2 * np.pi * case.rf[None, 1:-1] * case.dz[:, None])
-            R_e = case.dr[None, :-1] / (2 * g[:, :-1]) + case.dr[None, 1:] / (2 * g[:, 1:])
-            G = (A_e / R_e)[m]
-            aa, bb = idx[:, :-1][m], idx[:, 1:][m]
-            rows += [aa, bb]; cols += [bb, aa]; vals += [-G, -G]
-            np.add.at(diag, aa, G); np.add.at(diag, bb, G)
-            # north
-            m = cav[:-1, :] & cav[1:, :]
-            A_n = (np.pi * (case.rf[1:] ** 2 - case.rf[:-1] ** 2))[None, :]
-            R_n = case.dz[:-1, None] / (2 * g[:-1, :]) + case.dz[1:, None] / (2 * g[1:, :])
-            G = (np.broadcast_to(A_n, R_n.shape) / R_n)[m]
-            aa, bb = idx[:-1, :][m], idx[1:, :][m]
-            rows += [aa, bb]; cols += [bb, aa]; vals += [-G, -G]
-            np.add.at(diag, aa, G); np.add.at(diag, bb, G)
-            bf = []
-            for (k, j, i, j2, i2, area, half, kind, d) in faces:
-                Ts = T[j2, i2]
-                kHK = a / np.sqrt(2 * np.pi * MOLAR_MASS_KG_MOL[s] * R_GAS * Ts)
-                peq = float(src.partial_pressure_pa(Ts)[s])
-                gi = g[j, i] / half
-                Gb = area / (1.0 / gi + 1.0 / kHK)
-                diag[k] += Gb
-                rhs[k] += Gb * peq
-                bf.append((k, Gb, peq, gi, kHK, area))
-            A = sp.csr_matrix((np.concatenate(vals) if vals else np.zeros(0), (np.concatenate(rows) if rows else np.zeros(0, int), np.concatenate(cols) if cols else np.zeros(0, int))), shape=(n, n)) + sp.diags(diag + 1e-30)
-            p = spla.spsolve(A.tocsc(), rhs) if n > 1 else rhs / diag
-            field = np.full((NZ, NR), np.nan)
-            field[cav] = p
-            p_out[s] = field
-            fluxes[s] = [(Gb * (p[k] - peq), (p[k] * gi + kHK * peq) / (gi + kHK)) for (k, Gb, peq, gi, kHK, area) in bf]
-        x_new = np.clip(sum(np.nan_to_num(p_out[s]) for s in SPECIES) / P, 0.0, 0.9)
+            np.add.at(rhs, k, area * gi * GR[:, q] * pstar[:, q] / den)
+            A = sp.csr_matrix((np.concatenate([-G, -G, -G2, -G2]), (rows, cols)), shape=(n, n)) + sp.diags(diag + 1e-30)
+            pc[s_] = spla.spsolve(A.tocsc(), rhs) if n > 1 else rhs / diag
+            PC[:, q] = pc[s_][k]
+    for it in range(1, max_iter + 1):
+        solve_species()
+        x_new = np.zeros_like(x_v)
+        x_new[cav] = np.clip(sum(pc[s_] for s_ in SPECIES) / P, 0.0, 0.9)
+        dx = float(np.max(np.abs(x_new - x_v)))
         x_v = np.where(cav, 0.5 * x_v + 0.5 * x_new, x_v)
+        da = 0.0
+        if stoich and is_x.any():
+            a_new = _stoichiometric_aC(PEQ[is_x], GI[is_x], GR[is_x], PC[is_x], aCmin[is_x], EXP, SI - CA)
+            la = 0.3 * np.log(aC[is_x]) + 0.7 * np.log(a_new)
+            da = float(np.max(np.abs(la - np.log(aC[is_x]))))
+            aC[is_x] = np.exp(la)
+        if it >= 3 and dx < tol and da < tol:
+            break
+    solve_species()                       # final pass consistent with the converged a_C and x_v (exact budgets)
+    furnace._transport_state = {"aC": {(int(j), int(i), int(d)): float(v) for j, i, d, v in zip(FJ[is_x], FI[is_x], FD[is_x], aC[is_x])},
+                                "x_v": x_v.copy(), "P": P}
 
-    # growth front and bookkeeping
-    src_total = dep_total = 0.0
-    for q, (k, j, i, j2, i2, area, half, kind, d) in enumerate(faces):
-        J_species = {s: fluxes[s][q][0] / area for s in SPECIES}          # mol m⁻² s⁻¹, + = into the wall
-        pf = {s: fluxes[s][q][1] for s in SPECIES}
-        JC = sum(CARBON_ATOMS[s] * J_species[s] for s in SPECIES)
-        if kind == "source":
-            src_total -= JC * area
-        elif kind == "crystal":
-            dep_total += JC * area
-            if d == "n":                                              # crystal above the cavity cell: the growth face
-                Ts = float(T[j2, i2])
-                peq = src.partial_pressure_pa(Ts)
-                S = (pf["Si2C"] + 2 * pf["SiC2"]) / (peq["Si2C"] + 2 * peq["SiC2"])
-                front_rows.append({"r_mm": float(case.rc[i] * 1e3), "z_mm": float(case.zf[j + 1] * 1e3), "T_K": Ts,
-                                   "p_face": pf, "J": J_species, "J_C": JC, "sigma_v": float(S - 1.0),
-                                   "rate_mm_h": float(JC * M_SIC / RHO_SIC * 1e3 * 3600.0), "i": int(i), "area_m2": float(area)})
+    p_out = {}
+    for s_ in SPECIES:
+        fld = np.full((NZ, NR), np.nan)
+        fld[cav] = pc[s_]
+        p_out[s_] = fld
+    pstar = PEQ * np.where(is_x[:, None], aC[:, None] ** EXP[None, :], 1.0)
+    PF = (GI * PC + GR * pstar) / (GI + GR + GL)
+    JW = GR * (PF - pstar)
+    JL = GL * PF
+    JSi = JW @ SI
+    JC = JW @ CA
+    budget = {"Si": {}, "C": {}}
+    for lab, vec in (("Si", SI), ("C", CA)):
+        Jx = JW @ vec
+        budget[lab]["source"] = float(-(Jx * area)[kind == 0].sum())
+        budget[lab]["crystal"] = float((Jx * area)[kind == 1].sum())
+        budget[lab]["wall"] = float((Jx * area)[kind == 2].sum())
+        budget[lab]["leak"] = float(((JL @ vec) * area)[kind == 2].sum())
+    front_rows = []
+    for q in np.nonzero(is_x & (FD == 2))[0]:
+        pf = {s_: float(PF[q, m]) for m, s_ in enumerate(SPECIES)}
+        peq = {s_: float(PEQ[q, m]) for m, s_ in enumerate(SPECIES)}
+        sig = math.sqrt(max(pf["Si"], 0.0) * max(pf["SiC2"], 0.0) / (peq["Si"] * peq["SiC2"])) - 1.0
+        sig_carrier = (pf["Si2C"] + 2 * pf["SiC2"]) / (peq["Si2C"] + 2 * peq["SiC2"]) - 1.0
+        jsi, jc = float(JSi[q]), float(JC[q])
+        regime = "stoichiometric"
+        if stoich and aC[q] >= 1.0 - 1e-9 and jc > jsi * (1 + 1e-6):
+            regime = "C-rich"
+        elif stoich and aC[q] <= aCmin[q] * (1 + 1e-9) and jsi > jc * (1 + 1e-6):
+            regime = "Si-rich"
+        front_rows.append({
+            "r_mm": float(case.rc[FI[q]] * 1e3), "z_mm": float(case.zf[FJ[q] + 1] * 1e3), "T_K": float(Ts[q]),
+            "p_face": pf, "J": {s_: float(JW[q, m]) for m, s_ in enumerate(SPECIES)}, "J_C": jc, "J_Si": jsi,
+            "sigma_v": float(sig), "sigma_carrier": float(sig_carrier), "a_C": float(aC[q]), "a_Si": float(aCmin[q] / aC[q]),
+            "C_Si_vapour": float((pf["Si2C"] + 2 * pf["SiC2"]) / max(pf["Si"] + 2 * pf["Si2C"] + pf["SiC2"], 1e-30)),
+            "regime": regime, "excess_C": max(jc - jsi, 0.0), "excess_Si": max(jsi - jc, 0.0),
+            "rate_mm_h": float(min(jsi, jc) * M_SIC / RHO_SIC * 1e3 * 3600.0), "i": int(FI[q]), "area_m2": float(area[q])})
     front_rows.sort(key=lambda r: r["r_mm"])
-    return TransportResult(p_out, {"faces": front_rows}, x_v, src_total, dep_total)
+    Tc = T[cav]
+    zc = case.zc[np.nonzero(cav.any(axis=1))[0]]
+    Ra = rayleigh_argon(float(Tc.mean()), float(Tc.max() - Tc.min()), float(zc.max() - zc.min() + case.dz.mean()), P)
+    return TransportResult(p_out, {"faces": front_rows}, x_v, budget["C"]["source"], budget["C"]["crystal"], budget, Ra, it)
+
+
+def _stoichiometric_aC(PEQ, GI, GR, PC, aCmin, EXP, DSC):
+    """Per face, the root of Σ(s_i − c_i) J_i(a_C) = 0 on [a_C,min, 1]; f is increasing in a_C.
+    Vectorised bisection in ln a_C (identical in the browser port)."""
+    W = GI * GR / (GI + GR)
+    def fn(aC):
+        return ((PC - PEQ * aC[:, None] ** EXP[None, :]) * W * DSC[None, :]).sum(1)
+    lo = np.log(aCmin)
+    hi = np.zeros_like(lo)
+    out = np.empty_like(lo)
+    f1 = fn(np.ones_like(lo))
+    f0 = fn(aCmin)
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        up = fn(np.exp(mid)) > 0.0
+        hi = np.where(up, mid, hi)
+        lo = np.where(up, lo, mid)
+    out = np.exp(0.5 * (lo + hi))
+    out = np.where(f1 <= 0.0, 1.0, np.where(f0 >= 0.0, aCmin, out))
+    return out
