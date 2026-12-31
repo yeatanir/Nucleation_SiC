@@ -19,7 +19,8 @@ import numpy as np
 from ..source_thermodynamics import GraphiteBufferedSiCSource
 from ..surface_kinetics import SurfaceKineticsParameters, local_kinetics, surface_kinetics_from_config
 from .spec import load_spec, resolve
-from .thermal import Furnace, recipe_at, recipe_duration
+from .thermal import Furnace, output_times, recipe_at, recipe_duration, recipe_growth_start
+from .nucleation_map import NucleationMap
 from .transport import SPECIES, solve_transport
 
 RESULT_SCHEMA = "sic_pvt.reactor_result.v1"
@@ -66,6 +67,28 @@ class Boule:
         return changed
 
 
+def front_gradients(F, fr, src):
+    """Axial temperature gradient in the solid just behind the front centre (crystal / seed / holder, K/mm, > 0
+    when it cools toward the lid) and dσ/dT = d/dT ½ ln(p_Si,eq p_SiC2,eq) at the centre (1/K). A lagging facet
+    sits on that crystal isotherm field, so this is the gradient the Brice-type facet lag uses."""
+    c, cav = F.case, (F.cg.role == "growth_cavity") & F.case.gas
+    f0 = fr[0]
+    i = int(f0["i"])
+    zf = f0["z_mm"] * 1e-3
+    js = [j for j in range(c.NZ) if c.active[j, i] and not cav[j, i] and c.zc[j] > zf and c.zc[j] - zf <= 0.012]
+    g = 2.0
+    if js:
+        j = max(js)
+        dz = (c.zc[j] - zf) * 1e3
+        if dz > 0:
+            g = max((f0["T_K"] - float(F.T[j, i])) / dz, 0.05)
+    T0 = f0["T_K"]
+    def lp(T):
+        p = src.partial_pressure_pa(T)
+        return 0.5 * math.log(p["Si"] * p["SiC2"])
+    return g, (lp(T0 + 1.0) - lp(T0 - 1.0)) / 2.0
+
+
 def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = None, dt_s: float = 120.0,
              output_every_h: float = 0.25, transport_above_C: float = 1700.0, kinetics: dict | None = None,
              terrace_multiplier: float = 1.0, progress=None, fields_every_h: float = 2.0) -> dict:
@@ -82,7 +105,10 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
     terrace_m = BILAYER_M / math.tan(math.radians(max(offcut, 0.05))) * terrace_multiplier
     boule = Boule(F)
     total_h = hours if hours is not None else recipe_duration(F.recipe)
-    n_out = max(1, int(round(total_h / output_every_h)))
+    times = output_times(F.recipe, total_h, output_every_h)
+    nmap = NucleationMap(kin, offcut, POLYTYPES, n_phi=int(proc.get("n_phi", 36)),
+                         tsd_density_cm2=float(proc.get("tsd_density_cm2", 1e3)), edge_window_mm=float(proc.get("edge_window_mm", 10.0)))
+    startup = {"sigma_peak_pump": 0.0, "sigma_peak_first_hour": 0.0, "S_edge_peak_startup": 1.0}
     series, profiles, snapshots = [], [], []
     hazard = {a: None for a in POLYTYPES}
     r_front = None
@@ -90,8 +116,11 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
     chem = {"aC_min": None, "aC_max": None, "aSi_max": None, "h_C_rich": 0.0, "h_Si_rich": 0.0, "Si_wall_mol": 0.0, "Si_leak_mol": 0.0, "Ra_max": 0.0}
     last_field_t = -1e9
 
-    for k in range(n_out):
-        F.advance(output_every_h, dt_max=dt_s)
+    t_prev = 0.0
+    for k, t_k in enumerate(times):
+        dt_out = (t_k - t_prev) * 3600.0
+        F.advance(t_k - t_prev, dt_max=dt_s)
+        t_prev = t_k
         rc = recipe_at(F.recipe, F.t)
         row = F.record(rc)
         tr = None
@@ -107,7 +136,23 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
             Ts = np.array([f["T_K"] for f in fr])
             rate = np.array([f["rate_mm_h"] for f in fr])
             lk = local_kinetics(np.maximum(sig, 0.0), Ts, np.full_like(sig, terrace_m), kin, polytypes=POLYTYPES, n_points=21)
-            dt_out = output_every_h * 3600.0
+            h_mm = np.array([boule.th[f["i"]] * 1e3 for f in fr])
+            gT, dsdT = front_gradients(F, fr, src)
+            fst, edge_now, _L, _facet, _lk = nmap.step(F.t, dt_out, rc["stage"], r, h_mm, sig, Ts, boule.seed_radius_mm(),
+                                                       tr.front.get("walls"), (boule.seed_radius_mm(), fr[-1]["z_mm"]), gT, dsdT)
+            row.update(facet_diameter_mm=fst["facet_diameter_mm"], facet_offset_mm=float(np.hypot(*fst["facet_center_mm"])) if fst["facet_area_mm2"] > 0 else 0.0,
+                       front_slope_max_deg=fst["max_front_slope_deg"], facet_lag_mm=fst["facet_lag_mm"], sigma_facet=fst["sigma_facet"],
+                       grad_T_crystal_K_mm=fst["grad_T_K_mm"], margin_4H=fst["nucleation_margin"].get("4H", 0.0),
+                       margin_6H=fst["nucleation_margin"].get("6H", 0.0), margin_3C=fst["nucleation_margin"].get("3C", 0.0), terrace_facet_nm=fst["L_max_nm"],
+                       expected_nuclei_map_so_far=float(sum(nmap.H_stage.values())),
+                       S_edge_max=edge_now["S_max"] if edge_now else None)
+            if rc["stage"] == "Pump-down":
+                startup["sigma_peak_pump"] = max(startup["sigma_peak_pump"], float(sig.max()))
+            if rc["stage"] in ("Pump-down", "Growth") and F.t <= recipe_growth_start(F.recipe) + 1.0 + 1e-9:
+                if rc["stage"] == "Growth":
+                    startup["sigma_peak_first_hour"] = max(startup["sigma_peak_first_hour"], float(sig.max()))
+                if edge_now:
+                    startup["S_edge_peak_startup"] = max(startup["S_edge_peak_startup"], edge_now["S_max"])
             for a in POLYTYPES:
                 inc = lk.nucleation_rate_m2_s[a] * dt_out
                 hazard[a] = inc if hazard[a] is None or len(hazard[a]) != len(inc) else hazard[a] + inc
@@ -132,8 +177,8 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
             chem["aC_min"] = float(aC.min()) if chem["aC_min"] is None else min(chem["aC_min"], float(aC.min()))
             chem["aC_max"] = float(aC.max()) if chem["aC_max"] is None else max(chem["aC_max"], float(aC.max()))
             chem["aSi_max"] = float(aSi.max()) if chem["aSi_max"] is None else max(chem["aSi_max"], float(aSi.max()))
-            chem["h_C_rich"] += output_every_h * (nC > 0)
-            chem["h_Si_rich"] += output_every_h * (nS > 0)
+            chem["h_C_rich"] += dt_out / 3600.0 * (nC > 0)
+            chem["h_Si_rich"] += dt_out / 3600.0 * (nS > 0)
             chem["Si_wall_mol"] += tr.balance["Si"]["wall"] * dt_out
             chem["Si_leak_mol"] += tr.balance["Si"]["leak"] * dt_out
             chem["Ra_max"] = max(chem["Ra_max"], tr.rayleigh)
@@ -142,7 +187,7 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
                              "a_C": np.round(aC, 5).tolist(), "a_Si": np.round(aSi, 5).tolist(), "regime": reg,
                              "C_Si": np.round([f["C_Si_vapour"] for f in fr], 5).tolist(),
                              "p_face": {s: _round([f["p_face"][s] for f in fr], 3) for s in SPECIES}})
-        if F.t - last_field_t >= fields_every_h - 1e-9 or k == n_out - 1:
+        if F.t - last_field_t >= fields_every_h - 1e-9 or k == len(times) - 1:
             snapshots.append(field_snapshot(F, tr, boule))
             last_field_t = F.t
         series.append(row)
@@ -155,15 +200,25 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
         fr_edges = np.concatenate([[0.0], 0.5 * (r_front[1:] + r_front[:-1]), [boule.seed_radius_mm()]]) * 1e-3
         area = np.pi * (fr_edges[1:] ** 2 - fr_edges[:-1] ** 2)
         nuclei = {a: float(np.sum(hazard[a] * area)) for a in POLYTYPES}
-    total = sum(nuclei.values()) if nuclei else 0.0
+    nominal_total = sum(nuclei.values()) if nuclei else 0.0
+    nm = nmap.result()
+    total = sum(nm["expected_nuclei"].values()) if nm["expected_nuclei"] else 0.0
+    last_facet = nm["facet_history"][-1] if nm["facet_history"] else {}
     summary = {
         "furnace": spec.get("name"), "duration_h": F.t, "seed_diameter_mm": 2 * boule.seed_radius_mm(),
         "offcut_deg": offcut, "terrace_width_nm": terrace_m * 1e9,
         "final_thickness_center_mm": float(boule.th[boule.cols.min()] * 1e3) if len(boule.cols) else 0.0,
         "final_thickness_edge_mm": float(boule.th[boule.cols.max()] * 1e3) if len(boule.cols) else 0.0,
         "peak_sigma_v": float(np.max(peak_sigma)) if peak_sigma is not None else 0.0,
-        "expected_2D_nuclei": nuclei, "expected_2D_nuclei_total": total,
-        "foreign_polytype_fraction": (nuclei.get("6H", 0) + nuclei.get("3C", 0)) / total if total > 0 else 0.0,
+        "expected_2D_nuclei": nm["expected_nuclei"], "expected_2D_nuclei_total": total,
+        "expected_2D_nuclei_nominal_terrace": nuclei, "expected_2D_nuclei_nominal_total": nominal_total,
+        "foreign_polytype_fraction": (nm["expected_nuclei"].get("6H", 0) + nm["expected_nuclei"].get("3C", 0)) / total if total > 0 else 0.0,
+        "facet_share_of_nuclei": sum(nm["facet_nuclei"].values()) / total if total > 0 else 0.0,
+        "nuclei_by_stage": nm["by_stage"], "nucleation_margin_max": nm["margin_max"], "final_facet_diameter_mm": last_facet.get("facet_diameter_mm", 0.0),
+        "final_facet_center_mm": last_facet.get("facet_center_mm", [None, None]),
+        "edge_S_max": nm["edge"]["S_max"], "edge_expected_nuclei": nm["edge"]["expected_edge_nuclei"],
+        "edge_hours_above_onset": nm["edge"]["hours_above_onset"], "edge_onset_S": nm.get("edge_onset_S"),
+        "startup": startup,
         "P_step_flow_only": float(math.exp(-total)),
         "max_generator_kW": max(r["generator_W"] for r in series) / 1e3,
         "front_a_C_range": [chem["aC_min"], chem["aC_max"]], "front_a_Si_max": chem["aSi_max"],
@@ -179,6 +234,7 @@ def run_case(spec_or_path, recipe: dict | None = None, *, hours: float | None = 
         "nucleation": {"r_mm": _round(r_front, 2) if r_front is not None else [],
                        "hazard_per_m2": {a: (np.asarray(hazard[a]).tolist() if hazard[a] is not None else []) for a in POLYTYPES},
                        "peak_sigma_v": np.round(peak_sigma, 6).tolist() if peak_sigma is not None else []},
+        "nucleation_map": nm,
         "boule": {"r_mm": _round(F.case.rc * 1e3, 2), "thickness_mm": _round(boule.th * 1e3, 3),
                   "seed_columns": boule.cols.tolist()},
     }

@@ -165,6 +165,69 @@ paper reports 0.04–0.06 mm/h for ΔT ≈ 20 K in its own furnace, whose source
 growth rate is where the uncertainty lies. At 2 Torr it is uncertain by about 2–3×, through D and the Stefan
 regime. A single measured boule thickness would pin it down.
 
+## Wafer-resolved 2D nucleation: local tilt, facet, polytype hazard (`nucleation_map.py`)
+
+The earlier hazard used one terrace width for the whole seed: the nominal 3.6 nm of a flat 4° surface. It now uses an
+(r, φ) map, with 36 φ sectors per front ring, recomputed at every output:
+
+* **Local tilt** from the grown-thickness profile: tan θ_loc = |tan θ₀ x̂ − h′(r) r̂|. φ is measured from the off-cut direction.
+* **Facet (Brice/Voronkov, written for vapour growth).** The singular (000-1) face needs σ_f = √(σ_v σ₁) to keep pace with
+  the flank, with σ₁ = 19βΩ₂/(2x_s kT) (BCF spiral). It therefore lags behind the dome by
+  δ = (σ_f − σ_v)/(dσ/dT · G_T), where G_T is the axial temperature gradient in the crystal behind the front centre.
+  The facet is the set h_c ≥ max h_c − δ, with h_c = h − tan θ₀ x.
+* **Terraces.** Flank: h_BL/tan θ_loc. Facet: λ_sp = 19r* at σ_f, provided the facet holds at least one TSD
+  (ρ_TSD = 10³ cm⁻²); otherwise the facet radius.
+* **Hazard.** H_α(r, φ) = ∫J_α dt from the BCF-averaged CNT rate at the local σ (σ_f on the facet) and L. The expected
+  nuclei are ΣH_α dA, split by polytype and by recipe stage, plus the facet share.
+* **Margin** = σ_facet / σ_onset, where σ_onset gives one nucleus per facet per hour. It is reported per output and as the
+  run maximum. Because the absolute nucleus count scales as exp(−β²…), the margin is the robust number to watch.
+
+Generic 150 mm furnace, full recipe:
+- During growth the facet is 60–100 mm across, 10–45 mm off-centre on the up-step side. δ ≈ 3 mm, G_T ≈ 1.6–2 K/mm in the
+  crystal, maximum front slope 12°.
+- The margin peaks at 0.42 (4H), 0.38 (6H) and 0.36 (3C) at the start of growth. Expected nuclei ≈ 1e-38: clean step flow.
+
+### Seed-edge guardrail (Yang et al. 2022)
+
+Wall faces within 10 mm of the seed edge report S = 1 + σ_wall, with the supersaturation taken relative to SiC + C at the
+wall temperature. The heterogeneous rate is J = J₀ exp(−ΔG*/kT), ΔG* = f·16πγ³Ω²/[3(kT ln S)²], with
+J₀ = 10³⁰ m⁻² s⁻¹. f γ³ is calibrated so that J(1.43, 2700 K) = 1 m⁻² h⁻¹ (γ_eff ≈ 0.42 J/m²), which reproduces Yang's
+onset under that prefactor. The outputs are the peak S, its location, the hours at or above 1.43, and the expected edge
+nuclei. Generic furnace: S_max = 1.06.
+
+### Start-up: conditioning hold and pump-down shape
+
+New recipe keys: `tHold` (hours at Phigh and setpoint before pumping) and `pumpShape` (`"log"` or `"linear"`). Output and
+coupling steps refine to max(tPump/12, 1 min) through pump-down and the first growth hour, in both engines. Results for
+the generic furnace are in the README table. The ramp shape moves peak σ by under 10 % and no variant reaches the onset.
+
+## Open-data checks (no experiments of our own)
+
+| quantity | open source | model |
+|---|---|---|
+| p_Si over SiC at 2500 K | Lilov: 1.4 Torr = 187 Pa, ×2.6 per 100 K (quoted in arXiv:1103.3552) | 126 Pa, ×2.6 per 100 K |
+| growth rate | 0.34–0.38 mm/h at 20 mbar, 75 mm (Arzig et al., arXiv:1912.06506); 0.1–0.3 mm/h at 5–20 mbar; 0.2–2.5 mm/h at 2–50 Torr (US 6,780,243) | 0.34 mm/h at 3 Torr (generic) |
+| facet slope at rim | ~10°, rising to ~20° on the flanks (Arzig et al.) | max front slope 12° |
+| facet steps | 0.5 nm half-unit-cell trains on the C-facet (Materials 14, 6816) | spiral arms 0.5 nm |
+| where inclusions form | at early stages and on facets (US 8,410,488); at the facet–flank transition behind step pile-ups (MSF 1062, 89) | margin highest at start-up, hazard concentrated on the facet |
+| TSD density | ~1 × 10³ cm⁻² (Arzig et al., Table 1) | used as the spiral supply |
+| facet N enrichment | 20–50 % higher, darker core (patent literature, Dudley group) | Boule appearance colour |
+
+The Taucher et al. 2024 material-property calibration (CrystEngComm 26, 6322) is not open access. Sending the PDF would
+let us compare its calibrated conductivities and emissivities with ours.
+
+## Studio windows
+
+* **Boule.** Half-boule cut along the off-cut plane: growth striations every 2 h, facet core track, wafer map
+  (appearance, rate, σ, terrace width, 2D hazard, facet and off-cut). Click the wafer map to move the probe.
+* **Morphology.** At the probe: BCF step train (Studio 4/5 `steps.js`) on the flank, or the facet double spiral.
+  Shows x_s, σ_s,max, N*, ΔG*/kT and J per polytype.
+* **Atoms.**
+  - 4H-lattice KMC (Studio 4/5 `kmc.js`) at the probe T and vapour C/Si.
+  - Registry island KMC: correct vs faulted stacking, what-if Δμ.
+  - Polytype viewer.
+  - The KMC helical boundary needs Ns ≡ 0 mod 4 (the 4H period). The older studios used Ns = 4 and never hit this.
+
 ## What the COMSOL demo sets up, and what we do
 
 | COMSOL "SiC Epitaxial Growth" (6.2) | here |

@@ -259,10 +259,17 @@ def solve_transport(furnace, source: GraphiteBufferedSiCSource | None = None, al
             "regime": regime, "excess_C": max(jc - jsi, 0.0), "excess_Si": max(jsi - jc, 0.0),
             "rate_mm_h": float(min(jsi, jc) * M_SIC / RHO_SIC * 1e3 * 3600.0), "i": int(FI[q]), "area_m2": float(area[q])})
     front_rows.sort(key=lambda r: r["r_mm"])
+    # graphite wall faces: supersaturation for SiC on graphite (reference SiC + C at the wall temperature)
+    wq = np.nonzero(kind == 2)[0]
+    sw = np.sqrt(np.maximum(PF[wq, 0], 0.0) * np.maximum(PF[wq, 2], 0.0) / (PEQ[wq, 0] * PEQ[wq, 2])) - 1.0
+    fr_ = np.where(FD[wq] == 0, case.rf[FI[wq] + 1], np.where(FD[wq] == 1, case.rf[FI[wq]], case.rc[FI[wq]]))
+    fz_ = np.where(FD[wq] == 2, case.zf[FJ[wq] + 1], np.where(FD[wq] == 3, case.zf[FJ[wq]], case.zc[FJ[wq]]))
+    wall_rows = [{"r_mm": float(fr_[m] * 1e3), "z_mm": float(fz_[m] * 1e3), "T_K": float(Ts[q]), "sigma": float(sw[m]),
+                  "J_Si": float(JSi[q]), "area_m2": float(area[q])} for m, q in enumerate(wq)]
     Tc = T[cav]
     zc = case.zc[np.nonzero(cav.any(axis=1))[0]]
     Ra = rayleigh_argon(float(Tc.mean()), float(Tc.max() - Tc.min()), float(zc.max() - zc.min() + case.dz.mean()), P)
-    return TransportResult(p_out, {"faces": front_rows}, x_v, budget["C"]["source"], budget["C"]["crystal"], budget, Ra, it)
+    return TransportResult(p_out, {"faces": front_rows, "walls": wall_rows}, x_v, budget["C"]["source"], budget["C"]["crystal"], budget, Ra, it)
 
 
 def _wall_xSi(PEQ, GI, GR, GL, PC, SI):

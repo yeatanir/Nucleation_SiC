@@ -9,11 +9,11 @@ const Play = (() => {
     { id: 'rate', name: 'Growth rate', unit: 'mm/h', range: () => [0, 1.5], val: r => r.rate_center_mm_h, zones: [[0, 0.08, 'warn'], [0.08, 1.0, 'ok'], [1.0, 1.5, 'warn']], dec: 2 },
     { id: 'thick', name: 'Boule centre', unit: 'mm', range: () => [0, 40], val: r => r.thickness_center_mm, zones: null, dec: 1, color: '#33e0a6' },
     { id: 'sig', name: 'Supersaturation σ', unit: 'SiC', log: [1e-3, 1], val: r => r.sigma_v_center, zones: [[1e-3, 0.15, 'ok'], [0.15, 0.4, 'warn'], [0.4, 1, 'bad']], dec: 3 },
-    { id: 'poly', name: 'Polytype risk', unit: 'nuclei (run)', log: [1e-4, 10], val: r => r.expected_nuclei_so_far, zones: [[1e-4, 0.05, 'ok'], [0.05, 1, 'warn'], [1, 10, 'bad']], dec: 2, zeroText: 'clean' },
+    { id: 'poly', name: '2D nucleation margin', unit: 'facet/onset', range: () => [0, 1.5], val: r => r.margin_4H != null ? Math.max(r.margin_4H, r.margin_6H || 0, r.margin_3C || 0) : (r.expected_nuclei_so_far != null ? null : null), zones: [[0, 0.5, 'ok'], [0.5, 1, 'warn'], [1, 1.5, 'bad']], dec: 2 },
     { id: 'sid', name: 'Si droplets', unit: 'a_Si', range: () => [0, 1], val: r => r.a_Si_max, zones: [[0, 0.7, 'ok'], [0.7, 0.95, 'warn'], [0.95, 1, 'bad']], dec: 2 },
     { id: 'cin', name: 'Graphite inclusions', unit: 'a_C', range: () => [0.5, 1], val: r => r.a_C_max, zones: [[0.5, 0.97, 'ok'], [0.97, 0.999, 'warn'], [0.999, 1, 'bad']], dec: 3, bad: r => r.faces_C_rich > 0 },
     { id: 'shape', name: 'Front shape', unit: 'edge/centre', range: () => [0, 1.4], val: r => r.rate_center_mm_h > 0.02 ? r.rate_edge_mm_h / r.rate_center_mm_h : null, zones: [[0, 0.55, 'warn'], [0.55, 1.0, 'ok'], [1.0, 1.4, 'bad']], dec: 2 },
-    { id: 'wall', name: 'Wall Si uptake', unit: 'g/h', range: () => [0, 25], val: r => r.Si_wall_uptake_mol_s != null ? r.Si_wall_uptake_mol_s * 28.0855 * 3600 : null, zones: [[0, 8, 'ok'], [8, 25, 'warn']], dec: 1 },
+    { id: 'wall', name: 'Seed-edge polycrystal', unit: 'S', range: () => [1, 1.6], val: r => r.S_edge_max, zones: [[1, 1.3, 'ok'], [1.3, 1.43, 'warn'], [1.43, 1.6, 'bad']], dec: 3 },
   ];
   const ZC = { ok: '#33e0a6', warn: '#ffb547', bad: '#ff5a5f' };
   const A0 = 200, A1 = -20;
@@ -51,8 +51,11 @@ const Play = (() => {
     if (row.sigma_v_center != null && p.sigma_v_center == null) toast('Sublimation started: the source is evaporating', '');
     if (row.faces_C_rich > 0 && !(p.faces_C_rich > 0)) toast(`Front turned carbon-rich: graphite inclusion risk (${row.faces_C_rich} front cells)`, 'bad');
     if (row.faces_Si_rich > 0 && !(p.faces_Si_rich > 0)) toast(`Front turned silicon-rich: Si droplet risk (${row.faces_Si_rich} front cells)`, 'bad');
-    if ((row.expected_nuclei_so_far || 0) >= 0.05 && !((p.expected_nuclei_so_far || 0) >= 0.05)) toast('2D nucleation is becoming likely: polytype inclusions possible', 'warn');
-    if ((row.expected_nuclei_so_far || 0) >= 1 && !((p.expected_nuclei_so_far || 0) >= 1)) toast('More than one 2D nucleus expected: foreign polytype likely', 'bad');
+    const mg = r => Math.max(r.margin_4H || 0, r.margin_6H || 0, r.margin_3C || 0);
+    if (mg(row) >= 0.5 && !(mg(p) >= 0.5)) toast(`Facet supersaturation at ${(100 * mg(row)).toFixed(0)} % of the 2D-nucleation onset`, 'warn');
+    if (mg(row) >= 1 && !(mg(p) >= 1)) toast('Facet above the 2D-nucleation onset: islands and foreign polytypes likely', 'bad');
+    if ((row.facet_diameter_mm || 0) > 0 && !((p.facet_diameter_mm || 0) > 0) && row.stage && row.stage.startsWith('Growth')) toast(`A (000-1) facet opened: ${row.facet_diameter_mm.toFixed(0)} mm, ${(row.facet_offset_mm || 0).toFixed(0)} mm off-centre`, '');
+    if ((row.S_edge_max || 0) >= 1.43 && !((p.S_edge_max || 0) >= 1.43)) toast('Seed edge above the Yang onset (S ≥ 1.43): polycrystalline rim risk', 'bad');
     if (row.rate_center_mm_h > 0 && row.rate_edge_mm_h > row.rate_center_mm_h && !(p.rate_edge_mm_h > p.rate_center_mm_h)) toast('Front turning concave: the edge grows faster than the centre', 'warn');
     for (const m of [5, 10, 15, 20, 30]) if ((row.thickness_center_mm || 0) >= m && !P.milestones.has(m)) { P.milestones.add(m); toast(`${m} mm of crystal grown`, 'good'); }
     P.prev = row;
@@ -60,7 +63,7 @@ const Play = (() => {
   function stageList() {
     const R = Object.assign({}, FU.RECIPE_DEFAULTS, S.cur.spec.recipe || {});
     if (R.points) return [{ name: 'Recipe', t: FU.recipeDuration(R), c: '#1b2a3a' }];
-    return [{ name: 'Heat-up', t: R.tHeat, c: '#3a1d0e' }, { name: 'Pump', t: R.tPump, c: '#16304a' }, { name: 'Growth', t: R.tGrow, c: '#0f4434' }, { name: 'Growth 2', t: R.tGrow2 || 0, c: '#145a45' }, { name: 'Cool-down', t: R.tCool, c: '#1e2732' }].filter(s => s.t > 0);
+    return [{ name: 'Heat-up', t: R.tHeat, c: '#3a1d0e' }, { name: 'Hold', t: R.tHold || 0, c: '#2b2440' }, { name: 'Pump', t: R.tPump, c: '#16304a' }, { name: 'Growth', t: R.tGrow, c: '#0f4434' }, { name: 'Growth 2', t: R.tGrow2 || 0, c: '#145a45' }, { name: 'Cool-down', t: R.tCool, c: '#1e2732' }].filter(s => s.t > 0);
   }
   function renderStages() {
     const st = stageList(), tot = st.reduce((a, s) => a + s.t, 0); let x = 0;
@@ -105,7 +108,7 @@ const Play = (() => {
   function showIndex(k) {
     const r = S.cur.result || S.result; if (!r || !r.fields.length) return; const fr = r.fields[k], row = rowAt(fr.t_h);
     $('#scrub').value = k; if (P.scene) { P.scene.setFrame(fr); P.scene.vapourOn = row.sigma_v_center != null && !!fr.p_Pa; const Pm = (S.cur.spec.coil.max_power_W ?? 49500) * (S.cur.spec.coil.efficiency ?? 0.58); P.scene.setPower((fr.power_W ?? row.power_W) / Pm); P.scene.vapourRate = Math.max(0.25, Math.min(2.5, (row.rate_center_mm_h || 0) / 0.4)); }
-    hud(row); ticker(row, false); playhead(fr.t_h);
+    hud(row); ticker(row, false); playhead(fr.t_h); Views.setTime(fr.t_h);
   }
   function done() {
     const r = S.cur.result || S.result; if (!r) return; setupReplay(); const s = r.summary;
@@ -114,7 +117,7 @@ const Play = (() => {
     toast(`${clean ? 'Clean run' : 'Run finished'}: ${fmt(s.final_thickness_center_mm, 1)} mm at the centre, ${fmt(s.final_thickness_edge_mm, 1)} mm at the edge${clean ? ', no inclusion or polytype flags' : ''}`, clean ? 'good' : 'warn');
     $('#tkDot').classList.remove('live');
     // stay on the frame with the most growth activity (end of growth)
-    let k = r.fields.length - 1; for (let q = r.fields.length - 1; q >= 0; q--) { const st = rowAt(r.fields[q].t_h).stage || ''; if (r.fields[q].p_Pa && st.startsWith('Growth')) { k = q; break; } } showIndex(k);
+    let k = r.fields.length - 1; for (let q = r.fields.length - 1; q >= 0; q--) { const st = rowAt(r.fields[q].t_h).stage || ''; if (r.fields[q].p_Pa && st.startsWith('Growth')) { k = q; break; } } Views.onResult(); showIndex(k);
   }
   async function steadyPlay() {
     if (S.busy || !S.geo) return; S.busy = true; $('#playSteady').disabled = true; $('#playStatus').textContent = 'solving the steady state…';
@@ -129,7 +132,7 @@ const Play = (() => {
       if (P.scene) { P.scene.setFrame(st.fields); P.scene.vapourOn = f.length > 0; P.scene.vapourRate = Math.max(0.25, Math.min(2.5, (f0.rate_mm_h || 0) / 0.4)); const Pm = (S.cur.spec.coil.max_power_W ?? 49500) * (S.cur.spec.coil.efficiency ?? 0.58); P.scene.setPower(st.power_W / Pm); }
       hud(row); ticker(row, false); $('#hudTime').textContent = 'steady state';
       $('#playStatus').textContent = `Steady state: ${fmt(st.generator_W / 1e3, 1)} kW at the generator, ${fmt(f0.rate_mm_h, 2)} mm/h at the centre.`;
-      renderFurnacePage();
+      renderFurnacePage(); Views.onResult();
     } catch (e) { $('#playStatus').textContent = 'error: ' + e.message.split('\n')[0]; }
     S.busy = false; $('#playSteady').disabled = false;
   }

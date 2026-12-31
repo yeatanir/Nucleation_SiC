@@ -47,3 +47,26 @@ def test_studio_build_is_self_contained(tmp_path):
     assert "%%" not in html
     assert "furnaces/private" not in html and "Untitled" not in html
     assert html.count("SiCEngine") >= 2
+
+
+def test_transient_nucleation_map_parity():
+    """Browser and Python engines agree on a 9 h run: boule, facet history, nucleation margin, edge guardrail."""
+    import json
+    import subprocess
+
+    import numpy as np
+
+    from sic_pvt.reactor import run_case
+    G = str(ROOT / "furnaces/examples/generic_150mm/furnace.json")
+    res = run_case(G, hours=9.0, output_every_h=0.5)
+    js = json.loads(subprocess.run(["node", str(ROOT / "tests/js/parity_run.js"), G, "9", "0.5"], capture_output=True,
+                                   text=True, check=True).stdout)
+    S = res["summary"]
+    assert len(res["series"]) == js["n_out"]
+    assert np.allclose([r["t_h"] for r in res["series"]], js["t"], atol=1e-12)
+    assert abs(S["final_thickness_center_mm"] - js["thick"]) < 1e-6
+    assert np.allclose([h["facet_diameter_mm"] for h in res["nucleation_map"]["facet_history"]], js["facet"], atol=1e-3)
+    for a in ("4H", "6H", "3C"):
+        assert abs(S["nucleation_margin_max"][a] - js["margin"][a]) < 1e-6
+    assert abs(S["edge_S_max"] - js["S_edge"]) < 1e-6
+    assert S["final_facet_diameter_mm"] > 0

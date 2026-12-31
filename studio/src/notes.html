@@ -2,6 +2,20 @@
 <p>The <b>Furnace</b> screen runs the model live in 3D. The glow is the computed temperature, the particles follow the computed vapour fluxes, the boule is the computed growth, and the gauges read the growth front. <b>Analyze</b> has the detailed instruments: geometry and materials editor, charts, fields, and seed and nucleation.</p>
 <p>A front end to the <code>sic_pvt.reactor</code> package in this repository. The same furnace description (<code>furnace.json</code>) drives three things: the in-page engine, the local Python engine (<code>sic-pvt studio</code>) and the command line (<code>sic-pvt run</code>). Both engines implement the same algorithms, and a parity test in <code>tests/</code> checks that they agree to about 1e-8 on the example furnaces.</p>
 
+<h2>Boule, Morphology and Atoms windows</h2>
+<ul>
+<li><b>Facet.</b> The local tilt to (0001) is |tan θ₀ x̂ − ∇h|. The (000-1) facet is the flat cut of the dome that lags δ = (σ<sub>f</sub> − σ<sub>v</sub>)/(dσ/dT · G<sub>T</sub>) behind it, with σ<sub>f</sub> = √(σ<sub>v</sub>σ₁) from the BCF spiral law (Brice/Voronkov, vapour form). On a 4° seed it sits off-centre on the up-step side.</li>
+<li><b>Terraces.</b> On the flank, h<sub>BL</sub>/tan θ (3.6 nm at 4°). On the facet, spiral-spaced λ = 19 r*, about 10² nm. Only there does the terrace-centre supersaturation approach the vapour value, so 2D islands, and with them foreign polytypes, belong to the facet.</li>
+<li><b>Nucleation margin</b> = σ<sub>facet</sub>/σ<sub>onset</sub>, where the onset gives one nucleus per facet per hour. Watch this number rather than the nucleus count, which depends exponentially on the edge-energy prior.</li>
+<li><b>Seed edge.</b> A Yang 2022 type guardrail on the graphite near the seed edge: onset S ≈ 1.43, calibrated under their assumptions.</li>
+<li><b>Atoms.</b>
+  <ul>
+  <li>KMC on a true 4H lattice with Si and C sublattices.</li>
+  <li>A registry lattice gas in which an island either continues 4H (ABCB|A) or sits in the faulted hollow (ABCB|C), the seed of a 6H/3C inclusion.</li>
+  <li>Polytype structures built with real lattice constants and the 1.89 Å Si–C bond.</li>
+  </ul>
+  KMC clocks are accelerated: read regimes, not times.</li>
+</ul>
 <h2>Bring your own furnace</h2>
 <ol>
 <li>Draw the axisymmetric half-section in any CAD tool: radius along +x, height along +y, axis at x = 0, millimetres. Closed outlines become regions. Lines, polylines (including arcs), arcs and circles are read. Drawing frames and axis lines are ignored.</li>
