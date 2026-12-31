@@ -14,7 +14,7 @@
 <h2>Physics</h2>
 <ul>
 <li><b>Induction:</b> a time-harmonic vector potential, ψ = r·A_φ, is solved on an r–z grid extended to three times the coil radius. Joule heat is q = ½σω²|A|². The PID sets the generator power on the control pyrometer; the coil-to-load efficiency converts that to absorbed power.</li>
-<li><b>Heat transfer:</b> implicit finite-volume conduction with temperature-dependent properties. Radiation across gas cavities is treated as an effective conductivity 4σT³ε_eff·L, where L is the gas chord through each cell, taken from the geometry. Radiation to the cold chamber uses a view factor to the nearest aperture, also found from the geometry. Felt properties include pore-gas (Knudsen) conduction and ageing by Si vapour.</li>
+<li><b>Heat transfer:</b> implicit finite-volume conduction with temperature-dependent properties. In the growth cavity, radiation is a gray, diffuse surface-to-surface exchange, with view factors ray-traced through the axisymmetric geometry. Other gas gaps use an effective conductivity 4σT³ε_eff·L, where L is the gas chord through each cell. Radiation to the cold chamber uses a view factor to the nearest aperture, also found from the geometry. Felt properties include pore-gas (Knudsen) conduction and ageing by Si vapour.</li>
 <li><b>Vapour transport:</b> Si, Si₂C and SiC₂ diffuse through argon (Chapman–Enskog diffusivities, Stefan-flow factor 1/(1 − x_v)). Hertz–Knudsen conditions apply at the source and at the crystal, with equilibrium pressures over SiC + C (Vallejos-Burgos 2026, piecewise van't Hoff). The growth rate comes from the net carbon flux.</li>
 <li><b>Si:C chemistry:</b> Hertz–Knudsen fluxes are coupled to the Si and C activities, following the Leoben 2026 PVT model. At the crystal, a_C is solved so that Si and C deposit 1:1. It is bounded by graphite (a_C = 1: carbon-inclusion risk) and by liquid Si (a_Si = 1: droplet risk). Graphite walls react toward SiC + C (they take up Si and give back carbon) and leak vapour through the porous crucible; TaC and quartz are inert.</li>
 <li><b>Seed surface:</b> the vapour supersaturation is σ_v = (p_Si₂C + 2p_SiC₂)/(equilibrium) − 1 at the local front temperature. BCF with desorption gives the terrace profile σ_s(x). Classical 2D nucleation per polytype (4H, 6H, 3C) uses a terrace–step–kink step free energy, validated against the solid-on-solid KMC in <code>sic_pvt.kmc.sos_vicinal</code>.</li>
@@ -32,7 +32,7 @@
 <ul>
 <li>No gas convection in the cavity (the Péclet number is small at a few Torr). No Si loss through porous graphite walls, and no reaction with graphite (walls are inert by default; <code>process.wall_condition: "equilibrium"</code> buffers them instead).</li>
 <li>Wall sticking (0.02) and permeance (1e-3 m/s) are priors. They control how much Si the graphite consumes, and through that the front Si/C ratio.</li>
-<li>Radiation is approximated: effective conductivity in cavities and view factors to apertures, not a full surface-to-surface exchange.</li>
+<li>Full surface-to-surface radiation is applied in the growth cavity only. Other gaps use an effective conductivity, and the outside uses aperture view factors.</li>
 <li>Source evolution (graphitisation, recrystallisation) and thermal stress are not modelled yet.</li>
 </ul>
 

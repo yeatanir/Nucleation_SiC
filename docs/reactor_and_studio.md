@@ -88,13 +88,90 @@ out convection is justified.
 The wall sticking coefficient (0.02) and the permeance (1e-3 m/s) are priors. They set how much Si the
 walls consume, and through that the front Si/C ratio.
 
+## Surface-to-surface radiation in the growth cavity
+
+The Leoben paper stresses high-fidelity radiation in the growth cavity (they compare COMSOL's hemicube and
+ray-shooting methods). `sic_pvt.reactor.radiation` replaces the effective radiative conductivity in the cavity with
+a gray, diffuse enclosure:
+
+* **View factors** between the ring faces bounding the cavity, by 3D ray tracing through the axisymmetric cell map:
+  - 192 cosine-weighted rays per face from Halton-stratified points, so results are deterministic and identical in the browser
+  - adaptive steps of 0.3 × the local cell size, with bisection at the crossing
+  - reciprocity imposed, and row sums restored by symmetric scaling
+* **Exchange**: K = (I − F)(I − (I − E)F)⁻¹E, with material emissivities. It enters the heat solver as symmetric
+  links between the solid cells behind each face, linearised with σ(T_a² + T_b²)(T_a + T_b). Cavity gas then
+  carries only gas conduction.
+* The enclosure is rebuilt whenever the boule changes the cavity: about 0.6 s per build in Python, faster in the browser.
+* `thermal.cavity_radiation = "s2s"` (default) or `"effective"`.
+
+Checks:
+* coaxial disks closing a cylinder agree with the analytic view factor within 0.5%, with no rays lost
+* black-enclosure exchange equals A_i F_ij
+* the furnace heat balance closes within 2%
+* the browser and Python engines agree to 1e-9 on power
+
+**Effect on the 144 mm furnace, full logged recipe** (both runs: Si:C-balanced surface, reactive walls):
+
+| | effective cavity radiation | S2S radiosity |
+|---|---|---|
+| boule centre / edge | 20.4 / 14.5 mm | 21.7 / 12.1 mm (more convex, edge/centre 0.56) |
+| peak σ at the seed | 0.13 | 0.17 |
+| front a_C range | 0.83–1.00 | 0.82–1.00, carbon-rich at the rim for 1.25 h |
+| Si taken up by walls | 309 g | 186 g |
+| growth-phase generator power / log | 1.02 | 1.03 |
+
+The heat balance barely moves, but the radial temperature profile along the seed does: the centre runs a few
+kelvin cooler and the rim a few kelvin hotter. Because growth sits close to equilibrium, those few kelvin move
+growth toward the centre and push the rim toward carbon-rich conditions. This is the same qualitative conclusion as the Leoben paper.
+
+**Graphite walls, refined:** a wall behaves as SiC + C only where silicon would deposit (siliconisation, Si uptake).
+Elsewhere it is bare graphite (a_C = 1, zero net Si exchange) that still corrodes and releases carbon species. This
+removes an unphysical Si release from hot bare graphite.
+
+## Cross-check against Ramadan et al. 2026 (Leoben / EBNER)
+
+Ramadan, Taucher, Hammer, Romaner, *J. Cryst. Growth* 693 (2026) 128724, doi:10.1016/j.jcrysgro.2026.128724.
+They use COMSOL S2S radiation and Hertz–Knudsen boundaries coupled to Si/C activities (Ariyawong). Only Si and SiC₂
+are carried, at 700 Pa Ar. No experimental growth data is compared in the paper. Run the checks with
+`python scripts/leoben_benchmark.py [furnace.json] [--rays] [--paper]`, and the tests in `tests/test_leoben_benchmark.py`.
+
+| check | paper | ours | comment |
+|---|---|---|---|
+| Seed a_Si vs ΔT, Ts 2500 K, 1-D diffusion (Fig. 7a) | 0.27 → 0.46 for ΔT 20 → 100 K | 0.31 → 0.51 | Same slope (≈ 0.0024 /K); our Si pressure is a little higher |
+| Same with Stefan flow, 700 Pa (Fig. 7b) | 0.27 → 0.57 | 0.32 → 0.69 | Higher vapour pressures give more Stefan flow |
+| a_Si along the seed (Fig. 8) | highest at the centre, falls toward the rim | a_C 0.86 centre → 0.95 rim, so a_Si falls toward the rim | qualitative agreement |
+| Operating point (Fig. 6b) | Ts 2500 K, source–seed ΔT 18 K, 12.27 kW | **our private 144 mm furnace at its growth setpoint: Ts ≈ 2500 K, ΔT 17 K, power within 3% of theirs** | close match; ours comes from an independent calibration on a furnace log |
+| Radiation convergence (Fig. 5) | hemicube vs ray shooting within ±2 K at high azimuthal resolution | 24 → 768 rays: seed T ±0.2 K, power ±2 W | each enclosure takes 5–7 s per steady solve |
+| Seed rim − centre T (Fig. 12) | 7 K (cases 1, 3), 18 K (case 2) | +14 K | Their case 2 etches at the rim; ours does not, because our rim cells are 1.5 mm wide |
+| D at 2500 K, 700 Pa (Eq. 15) | 0.0385 m²/s, same for all species | Chapman–Enskog 0.068 (SiC₂), 0.093 (Si) | `process.diffusivity: "kaldis"` reproduces theirs |
+| EPP law (Eq. 31) at 2500 K | 51 Pa | Si 126, SiC₂ 33, Si₂C 20 Pa | EPP lies between our Si and SiC₂ pressures |
+
+**Growth rate: why ours is much higher at 2 Torr.** At 2520 K the equilibrium vapour (Si 155,
+Si₂C 26, SiC₂ 37 Pa) is 82% of the gas. Transport is therefore Stefan-flow dominated, and the factor 1/(1 − x_v)
+is about 5.5. The paper's Eq. 38 requires P > 2p*, so it is not valid in this regime. Our axis rate of 0.96 mm/h
+against the paper-style 1-D estimate of 0.07 mm/h breaks down as:
+
+| factor | effect |
+|---|---|
+| Stefan flow | × 5.5 |
+| Chapman–Enskog vs Kaldis D | × 1.8 |
+| Si₂C as a carbon carrier | × 1.3 |
+| 2-D convergence (source wider than the seed, its rim ~15 K hotter) | × 2.5 near the seed |
+
+With the paper's assumptions (Kaldis D, inert walls, 700 Pa) our model gives 0.13 mm/h at the seed centre. The
+paper reports 0.04–0.06 mm/h for ΔT ≈ 20 K in its own furnace, whose source–seed distance is not given.
+
+**What this means:** the thermodynamics (activities) and the thermal field agree with the paper, so the absolute
+growth rate is where the uncertainty lies. At 2 Torr it is uncertain by about 2–3×, through D and the Stefan
+regime. A single measured boule thickness would pin it down.
+
 ## What the COMSOL demo sets up, and what we do
 
 | COMSOL "SiC Epitaxial Growth" (6.2) | here |
 |---|---|
 | Magnetic Fields, frequency domain, homogenised multi-turn coil, magnetic insulation far away | same formulation (ψ = rA_φ), far boundary ψ = 0, coil turns from the drawing |
 | Heat Transfer in Solids and Fluids + Electromagnetic Heating | same, with k(T), PID on a pyrometer and felt ageing |
-| Surface-to-Surface Radiation (diffuse) | effective conductivity in cavities plus aperture view factors; **next: view-factor radiosity in the growth cavity** (the Leoben paper shows hemicube vs ray shooting matters) |
+| Surface-to-Surface Radiation (diffuse) | **growth cavity: view-factor radiosity** (ray-traced, see below); other gas gaps: effective conductivity; outside: aperture view factors |
 | Laminar Flow with gravity (buoyancy) | not solved; the Rayleigh number shows it is negligible at growth pressure |
 | Transport of Diluted Species, one lumped species, tabulated deposition rate | three species with thermochemistry, Stefan flow, Si/C activities, reactive walls |
 | Boundary ODE for layer thickness | boule thickness per column, cavity cells convert to crystal |
@@ -162,7 +239,7 @@ hour and power. `SIC_PVT_FURNACE` selects the spec.
 
 1. Si:C stoichiometry at the crystal surface (coupled species boundary condition) and Si loss through
    porous graphite and reaction with walls. These set the Si/C ratio at the front, which matters for polytype.
-2. Full surface-to-surface radiation in the cavity (view-factor matrix) instead of effective conductivity.
+2. Surface-to-surface radiation in the other gas gaps (felt channels, sight holes), and a wall-inventory model of the siliconised layer.
 3. Source evolution (graphitisation front, recrystallisation, porosity) over long runs.
 4. Gas convection (small at a few Torr; needed at high pressure) and thermal diffusion.
 5. Thermoelastic stress and dislocation density (Alexander–Haasen) in the boule.

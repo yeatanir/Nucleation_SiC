@@ -686,3 +686,20 @@ reactor_surface_chemistry:
     status: assumed
     source: Knudsen diffusion through ~10 mm isostatic graphite (porosity ~0.1, tortuosity ~3, ~1 um pores); vapour leak to the outside
     range: [1.0e-5, 1.0e-2]
+
+reactor_cavity_radiation:
+  cavity_radiation:
+    value: s2s
+    units: categorical
+    status: model-choice
+    source: gray diffuse radiosity in the growth cavity with ray-traced axisymmetric view factors (192 Halton rays per face); validated against coaxial-disk view factors within 0.5 %
+  emissivities:
+    value: {graphite: 0.8, porous_graphite: 0.8, sic_crystal: 0.85, sic_powder: 0.9, tac: 0.6}
+    units: dimensionless
+    status: assumed
+    source: typical values; the radial seed temperature profile is sensitive to them under S2S
+  diffusivity:
+    value: chapman_enskog
+    units: categorical
+    status: model-choice
+    source: Chapman-Enskog with Lennard-Jones parameters (Si Svehla 1962; Si2C, SiC2 assumed). Alternative "kaldis" = 5e-6 (T/273)^1.8 (1e5/P) m2/s (Kaldis & Piechotka 1994, used by Ramadan et al. 2026); ours is 1.7-2.4x higher at 2500 K. Dominant growth-rate uncertainty at low pressure together with the Stefan factor.

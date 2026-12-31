@@ -29,7 +29,7 @@ const MATERIALS = {
   cold: { label: 'Water-cooled metal', kind: 'cold', rho: 7900, eps: 0.3, color: '#c3c8cd', sigma: () => 0 },
   ambient: { label: 'Outside / chamber', kind: 'ambient', rho: 0, eps: 0, color: '#ffffff', sigma: () => 0 },
 };
-const THERMAL_DEFAULTS = { felt_k_scale: 0.8, felt_law: 'klein', felt_gas_fraction: 1.8, felt_pore_mm: 0.15, felt_anisotropy_r: 1, felt_anisotropy_z: 1, felt_ageing: 0, powder_porosity: 0.65, powder_grain_mm: 1, porous_plate_k_scale: 1, cavity_emissivity: 0.8, pressure_pa: 101325 };
+const THERMAL_DEFAULTS = { felt_k_scale: 0.8, felt_law: 'klein', felt_gas_fraction: 1.8, felt_pore_mm: 0.15, felt_anisotropy_r: 1, felt_anisotropy_z: 1, felt_ageing: 0, powder_porosity: 0.65, powder_grain_mm: 1, porous_plate_k_scale: 1, cavity_emissivity: 0.8, pressure_pa: 101325, cavity_radiation: 's2s', s2s_rays: 192 };
 function conductivity(key, T, o) {
   switch (key) {
     case 'graphite': return kGraph(T);
@@ -61,7 +61,8 @@ function interp(x, xs, ys) { if (x <= xs[0]) return ys[0]; if (x >= xs[xs.length
 function peq(T) { const x = 1 / T; return { Si: Math.exp(interp(x, INV, LOGP.Si)), Si2C: Math.exp(interp(x, INV, LOGP.Si2C)), SiC2: Math.exp(interp(x, INV, LOGP.SiC2)) }; }
 const MOLAR = { Si: 28.0855e-3, Si2C: 68.182e-3, SiC2: 52.107e-3 }, CATOMS = { Si: 0, Si2C: 1, SiC2: 2 };
 const LJ = { Si: [2.910, 3036], Si2C: [4.0, 500], SiC2: [4.2, 300] };
-function diffAr(sp, T, P) {
+function diffAr(sp, T, P, model) {
+  if (model === 'kaldis') return 5e-6 * Math.pow(T / 273, 1.8) * (1e5 / P);
   const [s1, e1] = LJ[sp], sig = 0.5 * (s1 + 3.542), ts = T / Math.sqrt(e1 * 93.3);
   const om = 1.06036 / Math.pow(ts, 0.15610) + 0.19300 / Math.exp(0.47635 * ts) + 1.03587 / Math.exp(1.52996 * ts) + 1.76474 / Math.exp(3.89411 * ts);
   return 0.0018583 * Math.pow(T, 1.5) * Math.sqrt(1 / (MOLAR[sp] * 1e3) + 1 / 39.948) / ((P / 101325) * sig * sig * om) * 1e-4;
