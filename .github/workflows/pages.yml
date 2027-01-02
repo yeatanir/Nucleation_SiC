@@ -1,0 +1,40 @@
+# Publishes the public SiC Growth Studio (studio/dist/SiC_Growth_Studio.html, example furnaces only)
+# to GitHub Pages at https://yeatanir.github.io/Nucleation_SiC/ on every push to main that touches the studio.
+name: Studio on GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["studio/dist/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage the studio as the site index
+        run: |
+          mkdir -p _site
+          cp studio/dist/SiC_Growth_Studio.html _site/index.html
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

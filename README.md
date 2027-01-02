@@ -1,5 +1,7 @@
 # SiC PVT growth: from the furnace drawing to the atoms
 
+**▶ Open the studio in your browser: [yeatanir.github.io/Nucleation_SiC](https://yeatanir.github.io/Nucleation_SiC/)** (SiC Growth Studio 7, example furnaces, runs fully in the browser, nothing to install).
+
 A multiscale model of 4H-SiC physical-vapour-transport (PVT) growth. It goes from the furnace drawing, through heat, vapour and
 Si:C chemistry, to the growth front. From there it follows the boule and its (000-1) facet, the steps on the surface, and the
 atoms in them. It answers one practical question at every scale: **where and when does growth leave clean 4H step flow?**
