@@ -15,10 +15,10 @@ try {
   const src = document.getElementById('engine-src').textContent + `
 self.onmessage = e => { const m = e.data; try {
   if (m.cmd === 'steady') postMessage({ id: m.id, type: 'done', res: SiCEngine.steadyCase(m.spec, m.T, m.P) });
-  else if (m.cmd === 'run') { let last = 0; const res = SiCEngine.runCase(m.spec, m.opts || {}, (f, row, snap) => { const now = Date.now(); if (snap || now - last > 120 || f >= 1) { last = now; postMessage({ id: m.id, type: 'progress', f, row, snap: snap || null }); } }); postMessage({ id: m.id, type: 'done', res }); }
+  else if (m.cmd === 'run') { let last = 0, lastProf = null; const res = SiCEngine.runCase(m.spec, m.opts || {}, (f, row, snap, prof) => { const now = Date.now(); const newProf = prof && prof !== lastProf; if (snap || newProf || now - last > 120 || f >= 1) { last = now; if (newProf) lastProf = prof; postMessage({ id: m.id, type: 'progress', f, row, snap: snap || null, prof: newProf ? prof : null }); } }); postMessage({ id: m.id, type: 'done', res }); }
 } catch (err) { postMessage({ id: m.id, type: 'error', error: String(err && err.stack || err) }); } };`;
   worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-  worker.onmessage = e => { const m = e.data, j = jobs.get(m.id); if (!j) return; if (m.type === 'progress') j.progress && j.progress(m.f, m.row, m.snap); else { jobs.delete(m.id); m.type === 'done' ? j.resolve(m.res) : j.reject(new Error(m.error)); } };
+  worker.onmessage = e => { const m = e.data, j = jobs.get(m.id); if (!j) return; if (m.type === 'progress') j.progress && j.progress(m.f, m.row, m.snap, m.prof); else { jobs.delete(m.id); m.type === 'done' ? j.resolve(m.res) : j.reject(new Error(m.error)); } };
   worker.onerror = () => { worker = null; };
 } catch (e) { worker = null; }
 function callBrowser(cmd, payload, progress) {
@@ -114,7 +114,7 @@ function drawGeo(cv, opts) {
     ctx.stroke(); }
   // axis and scale
   ctx.setLineDash([5, 4]); ctx.strokeStyle = THEME.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(M.X(0), M.Y(zf[0]) + 6); ctx.lineTo(M.X(0), M.Y(zf[NZ]) - 6); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = THEME.text; ctx.font = '11px system-ui'; const bar = niceStep((rf[NR]) / 3); ctx.fillRect(M.X(0), h - 14, bar * M.s, 2); ctx.fillText(`${bar} mm`, M.X(0) + bar * M.s + 6, h - 9);
+  ctx.fillStyle = THEME.text; ctx.font = '11px "Inter Variable", Inter, system-ui'; const bar = niceStep((rf[NR]) / 3); ctx.fillRect(M.X(0), h - 14, bar * M.s, 2); ctx.fillText(`${bar} mm`, M.X(0) + bar * M.s + 6, h - 9);
   if (opts.marks) opts.marks(ctx, M);
   return M;
 }
@@ -136,7 +136,7 @@ function geoColor() {
 function renderGeo() {
   const cv = $('#geo');
   geoM = drawGeo(cv, { grid: S.grid, region: S.grid ? S.grid.region : null, color: S.geo ? geoColor() : () => null, selected: S.sel,
-    marks: (ctx, M) => { const sp = S.cur.spec.pyrometers || {}; ctx.fillStyle = '#ff8a3c'; ctx.font = '11px system-ui';
+    marks: (ctx, M) => { const sp = S.cur.spec.pyrometers || {}; ctx.fillStyle = '#ff8a3c'; ctx.font = '11px "Inter Variable", Inter, system-ui';
       for (const [nm, p] of Object.entries(sp)) { const pt = p.point || p, x = M.X(pt[0]), y = M.Y(pt[1]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 6, y + (p.look === 'up' ? 9 : -9)); ctx.lineTo(x - 6, y + (p.look === 'up' ? 9 : -9)); ctx.fill(); ctx.fillText(`${nm} pyrometer`, x + 9, y + (p.look === 'up' ? 14 : -6)); } } });
   const used = S.geo ? [...new Set(S.geo.material)].filter(m => m !== 'ambient') : [];
   $('#geoLegend').innerHTML = used.filter(m => m !== 'gas').map(m => `<span><i style="background:${MAT[m].color}"></i>${MAT[m].label}</span>`).join('') + (S.geo ? `<span><i style="background:${THEME.gas}"></i>gas</span><span><i style="background:${THEME.cavity}"></i>growth cavity</span>` : '');
@@ -225,25 +225,31 @@ const RECIPE_FIELDS = [['Tset', 'Growth setpoint (°C)', 1], ['tHeat', 'Heat-up 
 function renderRecipe() { const R = Object.assign({}, FU.RECIPE_DEFAULTS, S.cur.spec.recipe || {}); $('#recipeForm').innerHTML = RECIPE_FIELDS.map(([k, l, st]) => `<label class="f">${l}<input type="number" data-k="${k}" step="${st}" value="${R[k]}"></label>`).join(''); }
 async function doRun() {
   if (S.busy || !S.geo) return; if (S.geo.problems.some(p => /seed|source|coil|cavity/.test(p))) { $('#runStatus').textContent = 'fix the checks on the Furnace tab first'; return; }
-  S.busy = true; $('#runBtn').disabled = true; const t0 = performance.now(); $('#runBar').style.width = '0%'; $('#runStatus').textContent = 'starting…';
+  S.busy = true; $('#runBtn').disabled = true; $('#furnaceSel').disabled = true; const t0 = performance.now(), cur = S.cur; $('#runBar').style.width = '0%'; $('#runStatus').textContent = 'starting…';
   try {
-    S.result = await runCall(S.cur.spec, { output_every_h: 0.5, fields_every_h: 0.5 }, (f, row, snap) => { $('#runBar').style.width = `${(100 * f).toFixed(1)}%`; $('#runStatus').textContent = `${(100 * f).toFixed(0)}% · t = ${fmt(row.t_h, 1)} h · ${row.stage || ''}`; Play.live(f, row, snap); });
-    S.result.engine = S.result.engine || S.engine; S.cur.result = S.result;
+    // live partial result: the Boule, Morphology and Atoms windows follow the run while it is computing
+    S.cur.result = null; S.live = { cur: S.cur, series: [], seed_profiles: [], summary: { runtime_s: 'live' } };
+    S.result = await runCall(S.cur.spec, { output_every_h: 0.5, fields_every_h: 0.5 }, (f, row, snap, prof) => {
+      $('#runBar').style.width = `${(100 * f).toFixed(1)}%`; $('#runStatus').textContent = `${(100 * f).toFixed(0)}% · t = ${fmt(row.t_h, 1)} h · ${row.stage || ''}`;
+      const L = S.live; if (row && row.t_h != null && (!L.series.length || row.t_h > L.series[L.series.length - 1].t_h)) L.series.push(row);
+      if (prof && (!L.seed_profiles.length || prof.t_h > L.seed_profiles[L.seed_profiles.length - 1].t_h)) { L.seed_profiles.push(prof); L.summary.runtime_s = 'live' + L.seed_profiles.length; Views.onLive(); }
+      Play.live(f, row, snap); });
+    S.result.engine = S.result.engine || S.engine; cur.result = S.result;
     $('#runStatus').textContent = `done in ${((performance.now() - t0) / 1000).toFixed(1)} s (${S.result.engine})`; $('#runBar').style.width = '100%';
   } catch (e) { $('#runStatus').textContent = 'error: ' + e.message.split('\n')[0]; console.error(e); }
-  S.busy = false; $('#runBtn').disabled = false; renderResults(); Play.done();
+  S.busy = false; S.live = null; $('#runBtn').disabled = false; $('#furnaceSel').disabled = false; renderResults(); if (S.cur === cur) Play.done();
 }
 
 // ------------------------------------------------------------------ charts
 function chart(cv, cfg) {
   const { ctx, w, h } = fitCanvas(cv); ctx.clearRect(0, 0, w, h); const L = 48, Rm = cfg.right ? 48 : 14, T = 28, B = 30, pw = w - L - Rm, ph = h - T - B;
   const ser = cfg.series.filter(s => s.x && s.x.length), all = side => ser.filter(s => (s.axis || 'l') === side).flatMap(s => s.y.filter(v => v != null && isFinite(v)));
-  if (!ser.length) { ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText(cfg.empty || 'run a recipe to see this', L, T + 20); return; }
+  if (!ser.length) { ctx.fillStyle = THEME.text; ctx.font = '12px "Inter Variable", Inter, system-ui'; ctx.fillText(cfg.empty || 'run a recipe to see this', L, T + 20); return; }
   const xs = ser.flatMap(s => s.x), x0 = cfg.xlim ? cfg.xlim[0] : Math.min(...xs), x1 = cfg.xlim ? cfg.xlim[1] : Math.max(...xs);
   const rng = (vals, lim, log) => { if (lim) return lim; if (!vals.length) return [0, 1]; let a = Math.min(...vals), b = Math.max(...vals); if (log) { a = Math.max(a, b * 1e-6); return [Math.log10(a), Math.log10(b)]; } if (a === b) { a -= 1; b += 1; } const p = (b - a) * 0.06; return [cfg.zero ? Math.min(0, a) : a - p, b + p]; };
   const [l0, l1] = rng(all('l'), cfg.ylim, cfg.log), [r0, r1] = rng(all('r'), cfg.ylim2, false);
   const X = x => L + (x - x0) / (x1 - x0 || 1) * pw, Yl = y => T + ph - ((cfg.log ? Math.log10(Math.max(y, 1e-300)) : y) - l0) / (l1 - l0 || 1) * ph, Yr = y => T + ph - (y - r0) / (r1 - r0 || 1) * ph;
-  ctx.font = '11px system-ui'; ctx.fillStyle = THEME.text; ctx.strokeStyle = THEME.grid; ctx.lineWidth = 1;
+  ctx.font = '11px "Inter Variable", Inter, system-ui'; ctx.fillStyle = THEME.text; ctx.strokeStyle = THEME.grid; ctx.lineWidth = 1;
   for (const v of ticks(l0, l1, 4)) { const y = T + ph - (v - l0) / (l1 - l0) * ph; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke(); ctx.textAlign = 'right'; ctx.fillText(cfg.log ? `1e${v}` : tickLabel(v), L - 6, y + 4); }
   if (cfg.right) for (const v of ticks(r0, r1, 4)) { const y = T + ph - (v - r0) / (r1 - r0) * ph; ctx.textAlign = 'left'; ctx.fillText(tickLabel(v), L + pw + 6, y + 4); }
   for (const v of ticks(x0, x1, 6)) { const x = X(v); ctx.textAlign = 'center'; ctx.fillText(tickLabel(v), x, T + ph + 16); }
@@ -305,10 +311,10 @@ function fieldData() {
 }
 function renderFields() {
   const d = fieldData(), cv = $('#fld');
-  if (!d) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText('Run a recipe to see the fields.', 20, 30); $('#fldTime').textContent = ''; chart($('#fldAxis'), { series: [] }); return; }
+  if (!d) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px "Inter Variable", Inter, system-ui'; ctx.fillText('Run a recipe to see the fields.', 20, 30); $('#fldTime').textContent = ''; chart($('#fldAxis'), { series: [] }); return; }
   const fin = [...d.v].filter(isFinite);
-  if (!fin.length && (S.fldMode === 'G' || S.fldMode === 'E')) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText(`No source-bed data at t = ${fmt(d.snap.t_h, 1)} h: the bed starts evolving once vapour transport is solved. Move the slider into growth.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
-  if (!fin.length) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px system-ui'; ctx.fillText(`No ${S.fldMode === 'T' || S.fldMode === 'Q' ? 'data' : 'vapour field'} at t = ${fmt(d.snap.t_h, 1)} h: transport is solved while the seed is above 1700 °C. Move the slider into the growth phase.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
+  if (!fin.length && (S.fldMode === 'G' || S.fldMode === 'E')) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px "Inter Variable", Inter, system-ui'; ctx.fillText(`No source-bed data at t = ${fmt(d.snap.t_h, 1)} h: the bed starts evolving once vapour transport is solved. Move the slider into growth.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
+  if (!fin.length) { const { ctx, w } = fitCanvas(cv); ctx.clearRect(0, 0, w, 700); ctx.fillStyle = THEME.text; ctx.font = '12px "Inter Variable", Inter, system-ui'; ctx.fillText(`No ${S.fldMode === 'T' || S.fldMode === 'Q' ? 'data' : 'vapour field'} at t = ${fmt(d.snap.t_h, 1)} h: transport is solved while the seed is above 1700 °C. Move the slider into the growth phase.`, 20, 30); $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`; S.fldRange = null; return; }
   let lo = Math.min(...fin), hi = Math.max(...fin); const name = S.fldMode === 'S' ? 'div' : (S.fldMode === 'SiC2' || S.fldMode === 'Si' || S.fldMode === 'E') ? 'vap' : 'heat';
   if (S.fldMode === 'G') { lo = 0; hi = 1; } if (S.fldMode === 'E') { lo = 0.3; hi = 0.7; }
   if (S.fldMode === 'Q') lo = hi - 4; if (S.fldMode === 'S') { const m = Math.max(Math.abs(lo), Math.abs(hi)) || 1e-3; lo = -m; hi = m; }
@@ -317,7 +323,7 @@ function renderFields() {
   S.fldRange = [lo, hi, name, d];
   $('#fldTime').textContent = `t = ${fmt(d.snap.t_h, 2)} h`;
   const { ctx, w } = fitCanvas($('#fldBar')); ctx.clearRect(0, 0, w, 46); for (let x = 0; x < w; x++) { ctx.fillStyle = cmap(name, inv(x / w)); ctx.fillRect(x, 0, 1, 18); }
-  ctx.fillStyle = THEME.ink; ctx.font = '11px system-ui'; const lab = v => S.fldMode === 'Q' ? `1e${v.toFixed(1)} W/m³` : S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'S' ? v.toExponential(1) : S.fldMode === 'G' ? `${(100 * v).toFixed(0)} % graphitized` : S.fldMode === 'E' ? `porosity ${v.toFixed(2)}` : `${v.toFixed(2)} Pa`;
+  ctx.fillStyle = THEME.ink; ctx.font = '11px "Inter Variable", Inter, system-ui'; const lab = v => S.fldMode === 'Q' ? `1e${v.toFixed(1)} W/m³` : S.fldMode === 'T' ? `${v.toFixed(0)} °C` : S.fldMode === 'S' ? v.toExponential(1) : S.fldMode === 'G' ? `${(100 * v).toFixed(0)} % graphitized` : S.fldMode === 'E' ? `porosity ${v.toFixed(2)}` : `${v.toFixed(2)} Pa`;
   ctx.textAlign = 'left'; ctx.fillText(lab(lo), 0, 34); ctx.textAlign = 'right'; ctx.fillText(lab(hi), w, 34);
   $('#fldNote').textContent = { T: 'True temperature (not pyrometer readings).', Q: 'Induction heat density, log scale over four decades.', SiC2: 'SiC₂ partial pressure in the growth cavity.', Si: 'Si partial pressure in the growth cavity.', S: 'Local carbon-carrier supersaturation (p_Si₂C + 2p_SiC₂)/(equilibrium at the local T) − 1; red = supersaturated, blue = undersaturated.', G: 'Graphitized share of the solid in each source (and plate) cell: carbon residue / (SiC + carbon). Olive cells are polycrystal.', E: 'Porosity of the source bed and plate: 0.65 fresh powder, down to 0.35 where it recrystallized.' }[S.fldMode];
   const ax = []; for (let j = 0; j < g.NZ; j++) { const v = d.snap.T_K[j * g.NR]; if (v > 0) ax.push([(g.zf[j] + g.zf[j + 1]) / 2, v - 273.15]); }
@@ -357,7 +363,7 @@ function drawRegimeMap(pr, kin, off) {
   for (let a = 0; a < nx; a++) for (let c = 0; c < ny; c++) { const m = 10 ** (mx0 + (a + 0.5) / nx * (mx1 - mx0)), s = 10 ** (sy0 + (c + 0.5) / ny * (sy1 - sy0)), rate = PH.localKinetics(s, Tm, m * bl, kin, ['4H']).rates['4H'] * 1e-4 * 3600, lv = rate > 0 ? Math.log10(rate) : -12;
     ctx.fillStyle = lv < -6 ? '#0f151d' : cmap('heat', (lv + 6) / 14); ctx.fillRect(L0 + a * pw / nx, T0 + ph - (c + 1) * ph / ny, pw / nx + 1, ph / ny + 1); }
   const X = m => L0 + (Math.log10(m) - mx0) / (mx1 - mx0) * pw, Y = s => T0 + ph - (Math.log10(Math.max(s, 1e-3)) - sy0) / (sy1 - sy0) * ph;
-  ctx.strokeStyle = THEME.frame; ctx.strokeRect(L0, T0, pw, ph); ctx.fillStyle = THEME.text; ctx.font = '11px system-ui';
+  ctx.strokeStyle = THEME.frame; ctx.strokeRect(L0, T0, pw, ph); ctx.fillStyle = THEME.text; ctx.font = '11px "Inter Variable", Inter, system-ui';
   for (const m of [1, 2, 4, 8, 16, 32, 64]) { ctx.textAlign = 'center'; ctx.fillText(m, X(m), T0 + ph + 14); }
   ctx.fillText('terrace width (× single bilayer)', L0 + pw / 2, h - 2);
   for (const e of [-3, -2, -1, 0, 1]) { ctx.textAlign = 'right'; ctx.fillText(`1e${e}`, L0 - 6, Y(10 ** e) + 4); }
@@ -376,14 +382,14 @@ function parseLog(text, name) {
 }
 
 // ------------------------------------------------------------------ wiring
-const SUBS = ['furnace', 'run', 'fields', 'seed'];
+const SUBS = ['geo', 'run', 'fields', 'seed'];   // Analyze sub-pages (ids must not clash with VIEWS)
 const VIEWS = ['furnace', 'boule', 'morphology', 'atoms'];
 function go(tab) {
   if (tab === 'play') tab = 'furnace';
   const top = SUBS.includes(tab) ? 'analyze' : VIEWS.includes(tab) ? 'play' : tab;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (top === 'play' ? tab : top))); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + top));
-  if (top === 'analyze') { const sub = SUBS.includes(tab) ? tab : (S.sub || 'furnace'); S.sub = sub; $$('#subnav button').forEach(b => b.classList.toggle('on', b.dataset.sub === sub)); $$('.sub').forEach(p => p.classList.toggle('on', p.id === 'page-' + sub));
-    if (sub === 'run') renderRunCharts(); if (sub === 'fields') renderFields(); if (sub === 'seed') renderSeed(); if (sub === 'furnace') renderGeo(); }
+  if (top === 'analyze') { const sub = SUBS.includes(tab) ? tab : (S.sub || 'geo'); S.sub = sub; $$('#subnav button').forEach(b => b.classList.toggle('on', b.dataset.sub === sub)); $$('.sub').forEach(p => p.classList.toggle('on', p.id === 'page-' + sub));
+    if (sub === 'run') renderRunCharts(); if (sub === 'fields') renderFields(); if (sub === 'seed') renderSeed(); if (sub === 'geo') renderGeo(); }
   if (top === 'play') { Views.setView(tab); if (Play.scene && tab === 'furnace') setTimeout(() => Play.scene.resize(), 0); } else Views.setView('furnace-hidden');
 }
 function setGeoMode(m) { S.geoMode = m; $$('#geoMode button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); renderGeo(); }
@@ -428,7 +434,7 @@ function wire() {
   window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz = setTimeout(() => { renderGeo(); renderResults(); }, 120); });
 }
 function alertBox(msg) { $('#problems').insertAdjacentHTML('afterbegin', `<div class="prob">${esc(msg)}</div>`); }
-function readFile(f) { if (!f) return; f.text().then(t => { try { importText(f.name, t); } catch (e) { go('furnace'); alertBox(e.message); } }); }
+function readFile(f) { if (!f) return; f.text().then(t => { try { importText(f.name, t); } catch (e) { go('geo'); alertBox(e.message); } }); }
 
 %%PLAY%%
 %%VIEWS%%

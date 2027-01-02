@@ -1,4 +1,4 @@
-// SiC Growth Studio 7 — live 3D cutaway of any furnace (three.js r147 + UnrealBloom).
+// SiC Growth Studio — live 3D cutaway of any furnace (three.js r147 + UnrealBloom).
 // Built from the region grid of the furnace spec: revolved skins where solids meet gas or the outside,
 // section planes painted from the temperature field, a lathe-grown boule, a pulsing coil and vapour
 // particles that follow the computed partial-pressure gradients of Si, Si2C and SiC2.

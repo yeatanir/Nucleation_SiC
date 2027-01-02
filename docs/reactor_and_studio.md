@@ -275,7 +275,23 @@ Full physics and numbers: README §8–10. In short:
   its hottest point, as in industrial hot zones and in Chen's furnace; growth pressure 5 Torr (667 Pa). With the coil
   centred, the bottom of the source was colder than the seed and the porous bed fed the seed's own vapour back into it.
 
-## Studio 7
+## SiC Growth Studio (formerly Studio 7)
+
+**Fixes, 1 January 2027.**
+* The Furnace tab no longer jumps to Analyze → Geometry after visiting Analyze (the two pages shared the id `furnace`).
+* Boule, Morphology and Atoms follow a run while it computes (live front profiles), and only ever show the current
+  furnace's run.
+* Boule: the front is drawn smoothed over 4 mm in r. The finite-volume front is a staircase on the mesh, so column
+  rates scatter cell by cell; integrated, that drew one-cell "ripples" that no real boule has. The furnace model is
+  unchanged; only the windows smooth.
+* Morphology shows an example 4° step train before any run.
+* Atoms, step flow: flux lowered from ln(F/ν) = −10 to −12.5 (and ∝ 1/L² on wider terraces). At −10 adatoms met each
+  other before reaching a step, so terraces filled with islands (15 step crossings per row instead of Ns = 4); at −12.5
+  the train stays at Ns crossings. The surface is drawn as the top bilayer plus step risers, 2 × 2 periodic images
+  with the helical drop across x, the cell outlined, and isolated adatoms in gold. 2D islands are folded across the
+  periodic seams (circular mean), so an island on an edge is drawn whole.
+* Porous graphite drawn inside a source region is treated as a graphite plate, not as SiC powder.
+* Square corners everywhere, Inter / JetBrains Mono type; the studio is called SiC Growth Studio.
 
 The front screen is a live 3D cutaway of the furnace (three.js r147, bundled in the HTML so it works offline).
 It is built from the region grid of whatever drawing is loaded:

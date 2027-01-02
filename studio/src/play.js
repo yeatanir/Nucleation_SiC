@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------- Studio 7: the live furnace screen
+// ---------------------------------------------------------------- SiC Growth Studio: the live furnace screen
 // (inserted into app.js's scope by scripts/build_studio.py; uses S, $, fmt, doRun, steadyCall …)
 const Play = (() => {
   const P = { scene: null, prev: null, playTimer: null, milestones: new Set() };

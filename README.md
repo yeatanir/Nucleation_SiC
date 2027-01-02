@@ -1,6 +1,16 @@
 # SiC PVT growth: from the furnace drawing to the atoms
 
-**▶ Open the studio in your browser: [yeatanir.github.io/Nucleation_SiC](https://yeatanir.github.io/Nucleation_SiC/)** (SiC Growth Studio 7, example furnaces, runs fully in the browser, nothing to install).
+## SiC Growth Studio
+
+[![SiC Growth Studio: live furnace, source graphitization and polycrystal](docs/img/studio/furnace_source.jpg)](https://yeatanir.github.io/Nucleation_SiC/)
+
+### **[▶ Open SiC Growth Studio in your browser](https://yeatanir.github.io/Nucleation_SiC/)**
+
+Load a furnace drawing (DXF), run a recipe and watch the hot zone heat up, the source graphitize, polycrystal grow and the
+boule form, then follow any point of the wafer down to its steps and atoms. Everything runs in the browser, nothing to
+install. Offline: download [`studio/dist/SiC_Growth_Studio.html`](studio/dist/SiC_Growth_Studio.html) and open it.
+
+---
 
 A multiscale model of 4H-SiC physical-vapour-transport (PVT) growth. It goes from the furnace drawing, through heat, vapour and
 Si:C chemistry, to the growth front. From there it follows the boule and its (000-1) facet, the steps on the surface, and the
@@ -9,7 +19,7 @@ That happens through carbon inclusions, Si droplets, 2D nucleation of foreign po
 seed edge. Around the crystal, it follows how the powder source graphitizes and recrystallizes, how polycrystal crusts grow
 on the holder, walls and an optional porous plate, and it calibrates furnace material parameters against pyrometer logs.
 
-The same engine runs in Python (`sic_pvt.reactor`) and in the browser (**SiC Growth Studio 7**, one self-contained HTML file).
+The same engine runs in Python (`sic_pvt.reactor`) and in the browser (**SiC Growth Studio**, one self-contained HTML file).
 
 ![Model architecture](docs/img/architecture.svg)
 
@@ -58,14 +68,14 @@ pyrometers and recipe. Keep private drawings and logs in `furnaces/private/`, wh
 
 ## The studio
 
-Studio 7 has four linked windows over one run. **Click anywhere on the wafer map** and the Morphology and Atoms windows show
+SiC Growth Studio has four linked windows over one run. **Click anywhere on the wafer map** and the Morphology and Atoms windows show
 that spot, at the time on the timeline.
 
 | | |
 |---|---|
-| **Furnace**: the live 3D hot zone. Glow is black-body colour from the computed temperatures; Si/Si₂C/SiC₂ particles follow the computed vapour fluxes; the source darkens as it graphitizes and pales where it recrystallizes; polycrystal crusts grow in olive on the holder and walls; the HUD gauges read the growth front, the source and the deposits live. ![Furnace](docs/img/studio/furnace.jpg) | **Boule**: the grown boule from the integrated growth rate, cut along the off-cut plane. The cut shows growth striations every 2 h and the darker facet core (N-rich, as in real N-doped boules). The wafer map can be coloured by appearance, rate, σ, terrace width, 2D hazard or facet. ![Boule](docs/img/studio/boule.jpg) |
+| **Furnace**: the live 3D hot zone. Glow is black-body colour from the computed temperatures; Si/Si₂C/SiC₂ particles follow the computed vapour fluxes; the source darkens as it graphitizes and pales where it recrystallizes; polycrystal crusts grow in olive on the holder and walls; the HUD gauges read the growth front, the source and the deposits live. ![Furnace](docs/img/studio/furnace.jpg) | **Boule**: the grown boule from the integrated growth rate (the mesh front smoothed over 4 mm, so no cell-size ripples), cut along the off-cut plane; it follows the run live. The cut shows growth striations every 2 h and the darker facet core (N-rich, as in real N-doped boules). The wafer map can be coloured by appearance, rate, σ, terrace width, 2D hazard or facet. ![Boule](docs/img/studio/boule.jpg) |
 | **Facet & off-cut map**: the (000-1) facet sits off-centre on the up-step side; colour = local tilt to (0001). ![Facet](docs/img/studio/boule_facet.jpg) | **Morphology, facet**: on the facet, steps come from screw-dislocation spirals, two 0.5 nm arms spaced by λ_sp = 19 r*. ![Spiral](docs/img/studio/morph_facet.jpg) |
-| **Morphology, flank**: BCF step train with 4H step pairing and bunching, at the local terrace width and σ. ![Steps](docs/img/studio/morph_vicinal.jpg) | **Atoms, step flow**: KMC on a true 4H lattice (Si and C sublattices, ABCB stacking, C- or Si-face) at the probe T and vapour C/Si. ![KMC](docs/img/studio/atoms_kmc.jpg) |
+| **Morphology, flank**: BCF step train with 4H step pairing and bunching, at the local terrace width and σ. ![Steps](docs/img/studio/morph_vicinal.jpg) | **Atoms, step flow**: KMC on a true 4H lattice (Si and C sublattices, ABCB stacking, C- or Si-face) at the probe T and vapour C/Si, drawn with its periodic images; gold atoms are isolated adatoms. ![KMC](docs/img/studio/atoms_kmc.jpg) |
 | **Atoms, 2D island**: registry-resolved island nucleation. Mint islands continue 4H; red ones sit in the faulted hollow (a stacking fault, the seed of 6H/3C). Δμ starts at the probe value, with a what-if slider. ![Island](docs/img/studio/atoms_island.jpg) | **Atoms, polytypes**: 2H/3C/4H/6H/15R built from their stacking sequences with real a, c and the 1.89 Å Si–C bond; h/k sites labelled. ![Polytypes](docs/img/studio/atoms_poly.jpg) |
 | **Source and polycrystal, live**: the source rim turns charcoal as it graphitizes and the top crust pales as it recrystallizes; olive polycrystal grows on the holder and the crucible wall. Gauges: source graphitized, SiC left, polycrystal mass. ![Source](docs/img/studio/furnace_source.jpg) | **Fields → Source graphitization**: per-cell graphitized share (dark = carbon) and porosity; olive = polycrystal cells. Analyze adds source-evolution and polycrystal charts. ![Graphitization map](docs/img/studio/fields_graphitization.jpg) |
 
@@ -238,6 +248,9 @@ graphitizes. Nucleation risk is set by the facet during early growth, not by the
 * **4H lattice KMC** (`micro/kmc.js`): rejection-free KMC on a true 4H lattice. It has Si and C sublattices, nearest-neighbour
   Si–C bonds (3 tilted + 1 vertical), next-nearest same-species bonds, and C- or Si-face termination (Krzyżewski &
   Załuska-Kotur scheme). The window holds 4 or 8 steps; the helical boundary needs a multiple of the 4H period.
+  The flux is set so adatoms reach a step before they meet (ln F/ν = −12.5 at a 3.5 nm terrace, lower on wider ones):
+  terraces stay strips, with no 2D islands (`tests/test_studio_kmc.py`). The window draws the top bilayer and the step
+  risers, 2 × 2 with periodic images (helical drop across x), so the step trains read straight through the seams.
 * **Registry island KMC** (`micro/island.js`): a lattice gas on the two hollow registries of the layer below.
   - Bond energy = edge energy; a faulted site pays Ω₂Δσ.
   - Detailed balance against the kink site.

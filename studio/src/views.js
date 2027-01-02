@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------- Studio 7: Boule, Morphology and Atoms windows
+// ---------------------------------------------------------------- SiC Growth Studio: Boule, Morphology and Atoms windows
 // (inserted into app.js's scope by scripts/build_studio.py; uses S, $, $$, fmt, PH, Play …)
 // One probe point (r, φ) on the growth front drives all three. Every number shown comes from the run (or the steady
 // state) through the same relations as the engine: nucleation.js for the facet and terrace map, physics.js for BCF and CNT.
@@ -7,17 +7,31 @@ const Views = (() => {
   const V = { view: 'furnace', probe: { r: 0, phi: 180 }, t: null, hist: null, histKey: null, field: 'look', exag: 2, cut: true,
     morphMode: 'auto', atomMode: 'kmc', poly: '4H', face: null, dmu: null, colorBy: 'role', scenes: {} };
   const C = { Si: '#e3c06a', C: '#3a3f47', ok: '#33e0a6', bad: '#ff5a5f', warn: '#ffb547' };
-  const res = () => S.cur && (S.cur.result || S.result);
+  // only ever the current furnace's run (or its live partial run): never a result left from another furnace
+  const res = () => S.cur && (S.cur.result || (S.live && S.live.cur === S.cur ? S.live : null));
   const spec = () => S.cur.spec, proc = () => spec().process || {};
   const faceOf = () => V.face || proc().face || 'C';
 
   // ------------------------------------------------------------ boule history from the seed profiles
+  // The finite-volume front is a staircase on the mesh: neighbouring columns sit in different cell rows, so their
+  // rates scatter cell by cell and the integrated thickness shows radial "ripples" one cell wide. A real growth front
+  // is smooth on that scale (the isotherms are), so the windows show the front smoothed with a Gaussian of
+  // FRONT_SMOOTH_MM in r (mirrored at the axis, renormalised at the rim). The furnace model itself is untouched.
+  const FRONT_SMOOTH_MM = 4;
+  function smoothR(r, v) {
+    if (!v || !r || r.length < 3) return v; const s2 = 2 * FRONT_SMOOTH_MM * FRONT_SMOOTH_MM, out = new Array(r.length);
+    for (let i = 0; i < r.length; i++) { let a = 0, w = 0;
+      for (let q = 0; q < r.length; q++) { const vq = v[q]; if (vq == null || !isFinite(vq)) continue; const ww = (Math.exp(-((r[q] - r[i]) ** 2) / s2) + Math.exp(-((r[q] + r[i]) ** 2) / s2)) * Math.max(r[q], 0.5); a += ww * vq; w += ww; }
+      out[i] = w > 0 ? a / w : v[i]; }
+    return out;
+  }
   function history() {
     const r = res(), key = r ? `${r.summary && r.summary.runtime_s}|${r.seed_profiles ? r.seed_profiles.length : 0}` : 'none';
     if (V.histKey === key) return V.hist; V.histKey = key; V.hist = null;
     if (!r || !r.seed_profiles || !r.seed_profiles.length) return null;
     const out = []; let h = null, tp = null;
-    for (const p of r.seed_profiles) {
+    for (const p0 of r.seed_profiles) {
+      const p = Object.assign({}, p0, { rate_mm_h: smoothR(p0.r_mm, p0.rate_mm_h), sigma_v: smoothR(p0.r_mm, p0.sigma_v), T_K: smoothR(p0.r_mm, p0.T_K), C_Si: smoothR(p0.r_mm, p0.C_Si), a_C: smoothR(p0.r_mm, p0.a_C) });
       if (!h || h.length !== p.r_mm.length) h = new Array(p.r_mm.length).fill(0);
       const dt = tp == null ? 0 : p.t_h - tp; tp = p.t_h;
       h = h.map((v, i) => Math.max(0, v + (p.rate_mm_h[i] || 0) * dt));
@@ -26,7 +40,8 @@ const Views = (() => {
     return (V.hist = out);
   }
   function rowAt(t) { const r = res(); if (!r || !r.series) return null; let b = r.series[0]; for (const x of r.series) if (Math.abs(x.t_h - t) < Math.abs(b.t_h - t)) b = x; return b; }
-  function seedR() { const r = res(); if (r && r.summary && r.summary.seed_diameter_mm) return r.summary.seed_diameter_mm / 2; const f = S.steady && S.steady.front; return f && f.length ? f[f.length - 1].r_mm + 1 : 75; }
+  function seedR() { const r = res(); if (r && r.summary && r.summary.seed_diameter_mm) return r.summary.seed_diameter_mm / 2;
+    if (r && r.seed_profiles && r.seed_profiles.length) { const q = r.seed_profiles[r.seed_profiles.length - 1].r_mm, n = q.length; return n > 1 ? q[n - 1] + (q[n - 1] - q[n - 2]) / 2 : q[0] * 2; } const f = S.steady && S.steady.front; return f && f.length ? f[f.length - 1].r_mm + 1 : 75; }
   // local state on the whole front at time t (or the steady state): r, σ, T, h, the (r, φ) terrace map, plus the probe cell
   function state() {
     const H = history(); let r, sig, T, h, CSi, aC, rate, gT = 2, t = null, src = 'none';
@@ -82,7 +97,7 @@ const Views = (() => {
     return mesh;
   }
   function label(text, x, y, z, color = '#c9d3de', size = 0.5) {
-    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d'); g.font = '600 34px system-ui'; g.fillStyle = color; g.textBaseline = 'middle'; g.fillText(text, 6, 32);
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d'); g.font = '600 34px "Inter Variable", Inter, system-ui'; g.fillStyle = color; g.textBaseline = 'middle'; g.fillText(text, 6, 32);
     const sp = new T3.Sprite(new T3.SpriteMaterial({ map: new T3.CanvasTexture(cv), depthTest: false, transparent: true })); sp.position.set(x, y, z); sp.scale.set(size * 4, size, 1); return sp;
   }
 
@@ -96,15 +111,18 @@ const Views = (() => {
     if (V.field === 'hazard') { const H = r && r.nucleation_map && r.nucleation_map.hazard_per_m2; if (!H || !H['4H'] || !H['4H'][i]) return 0; const v = (H['4H'][i][k] || 0) + (H['6H'][i][k] || 0) + (H['3C'][i][k] || 0); return v > 0 ? (Math.log10(v) + 12) / 12 : 0; }
     return null;
   }
-  function bouleColor(st, i, k) {
-    const v = fieldValue(st, i, k), fac = st.tm.facet[i][k];
+  // facet as the circle the terrace map reports (centre, diameter), so its rim is drawn round rather than as
+  // the 10° × one-cell staircase of the (r, φ) bins
+  function inFacet(st, rv, phi) { const f = st.tm.stats; if (!(f && f.facet_area_mm2 > 0)) return false; const [cx, cy] = f.facet_center_mm; return Math.hypot(rv * Math.cos(phi) - cx, rv * Math.sin(phi) - cy) <= f.facet_diameter_mm / 2; }
+  function bouleColor(st, i, k, rv, phi) {
+    const v = fieldValue(st, i, k), fac = rv != null ? inFacet(st, rv, phi) : st.tm.facet[i][k];
     if (V.field === 'look') return fac ? col('#3d4719') : col('#7d8a3c').lerp(col('#a39246'), Math.min(1, st.h[i] / 40));
     if (V.field === 'facet') return fac ? col('#ffc04d') : ramp(Math.min(1, Math.atan(st.tm.tl[i][k]) * 180 / Math.PI / 12), [[0, '#2563a8'], [0.33, '#33e0a6'], [1, '#10233f']]);
     return ramp(v, HEAT);
   }
   function buildBoule() {
     const sc = mkScene('vBoule'); disposeGroup(sc.group); const st = state();
-    const R = seedR(), sx = 1 / R * 3, ex = V.exag, nphi = 72, g = sc.group;
+    const R = seedR(), sx = 1 / R * 3, ex = V.exag, nphi = 180, g = sc.group;
     // seed wafer
     const seed = new T3.Mesh(new T3.CylinderGeometry(R * sx, R * sx, 0.5 * sx * ex, 96), new T3.MeshStandardMaterial({ color: '#4f5a3a', roughness: 0.5, metalness: 0.1 })); seed.position.y = -0.25 * sx * ex; g.add(seed);
     if (!st) { sc.info = 'No run yet: run a recipe or a steady state on the Furnace tab.'; frameCam(sc, R * sx); return; }
@@ -114,7 +132,7 @@ const Views = (() => {
     const ph0 = 0, ph1 = V.cut ? Math.PI : 2 * Math.PI, pos = [], colr = [], idx = [];
     for (let q = 0; q < rr.length; q++) for (let m = 0; m <= nphi; m++) {
       const phi = ph0 + (ph1 - ph0) * m / nphi, i = Math.min(n - 1, Math.max(0, q - 1)), k = Math.min(35, Math.floor(((phi * 180 / Math.PI) % 360) / 10));
-      pos.push(rr[q] * sx * Math.cos(phi), hh(q) * sx * ex, -rr[q] * sx * Math.sin(phi)); const c = bouleColor(st, i, k); colr.push(c.r, c.g, c.b);
+      pos.push(rr[q] * sx * Math.cos(phi), hh(q) * sx * ex, -rr[q] * sx * Math.sin(phi)); const c = bouleColor(st, i, k, rr[q], phi); colr.push(c.r, c.g, c.b);
     }
     const W = nphi + 1; for (let q = 0; q < rr.length - 1; q++) for (let m = 0; m < nphi; m++) { const a = q * W + m; idx.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); }
     const top = new T3.BufferGeometry(); top.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); top.setAttribute('color', new T3.Float32BufferAttribute(colr, 3)); top.setIndex(idx); top.computeVertexNormals();
@@ -168,7 +186,7 @@ const Views = (() => {
       const p = st.probe, a = p.phi * Math.PI / 180; g.strokeStyle = '#4ea1ff'; g.lineWidth = 2; g.beginPath(); g.arc(cx + p.r * sc * Math.cos(a), cy - p.r * sc * Math.sin(a), 6, 0, 2 * Math.PI); g.stroke();
     }
     g.strokeStyle = '#2a3542'; g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, R * sc, 0, 2 * Math.PI); g.stroke();
-    g.fillStyle = '#ffc04d'; g.font = '11px system-ui'; g.fillText('off-cut →', cx + R * sc - 52, cy - 6);
+    g.fillStyle = '#ffc04d'; g.font = '11px "Inter Variable", Inter, system-ui'; g.fillText('off-cut →', cx + R * sc - 52, cy - 6);
   }
   function onWaferClick(e) {
     const cv = $('#waferMap'), b = cv.getBoundingClientRect(), x = (e.clientX - b.left) * cv.width / b.width - cv.width / 2, y = -((e.clientY - b.top) * cv.height / b.height - cv.height / 2);
@@ -180,8 +198,9 @@ const Views = (() => {
   const STEP_P = { offcut: 4, face: 'C', Em: 0.8, Edes: 3.0, Ea: 1.4, Ees: -0.20, nu: 13, dEmT: 0.10, dEaS: 0.10, repulse: 0.0002, stiff: 1.0 };
   function morphMode(pr) { return V.morphMode === 'auto' ? (pr.facet ? 'spiral' : 'vicinal') : V.morphMode; }
   function buildMorph() {
-    const sc = mkScene('vMorph'); disposeGroup(sc.group); const st = state(); if (!st) { sc.tick = null; return; }
-    const pr = st.probe, mode = morphMode(pr), NX = 160, NY = 96;
+    const sc = mkScene('vMorph'); disposeGroup(sc.group); const st = state();
+    // before any run: an example 4° vicinal surface at 2230 °C so the window is never empty
+    const pr = st ? st.probe : { T: 2500, tanTheta: Math.tan(4 * Math.PI / 180), rate: 0.2, sigLoc: 0.02, facet: false, lam: NaN, example: true }, mode = morphMode(pr), NX = 160, NY = 96;
     let Wnm, heights, parity;
     if (mode === 'vicinal') {
       if (!V.steps) V.steps = SiCSteps.createSteps(24, 32);
@@ -208,15 +227,18 @@ const Views = (() => {
       P.needsUpdate = true; Cc.needsUpdate = true; geo.computeVertexNormals();
     };
     sc.tick(0.016);
-    if (!sc.framed) { sc.framed = true; sc.camera.position.set(0, 3.2, 3.6); sc.controls.target.set(0, 0, 0); sc.controls.update(); }
-    V.morphInfo = { mode, Wnm, pr, st };
+    if (!sc.framed) { sc.framed = true; sc.camera.position.set(0, 4.6, 5.4); sc.controls.target.set(0, 0, 0); sc.controls.update(); }
+    V.morphInfo = { mode, Wnm, pr, st, example: !st };
   }
 
   // ------------------------------------------------------------ ATOMS
   const LETTER = [0, 1, 2, 1];  // 4H ABCB (kmc.js SEQ)
   const site = (i, j, f, a = Anm * 10) => [(i + f + 0.5 * (j + f)) * a, Math.sqrt(3) / 2 * (j + f) * a];
   function kmcParams(pr) {
-    const Cf = faceOf() === 'C', KP = { lnFD: -10, BI: 0.5, Enn: 0.75, ECC: 0.65, ESiSi: 0.35, dSi: 0, dC: 0.3, EdesSi: 2.2, EdesC: 4.0 };
+    // lnFD: deposition per column per hop attempt. −12.5 at a 3.5 nm terrace keeps adatoms reaching the steps before they
+    // meet each other (tests/js: step crossings per row = Ns, no terrace islands); wider terraces get a lower flux, ∝ 1/L².
+    const Lnm = Math.max(0.5, (pr.L || 3.5e-9) * 1e9), lnF = -12.5 - 2 * Math.log(Math.max(1, Math.min(4, Lnm / 3.5)));
+    const Cf = faceOf() === 'C', KP = { lnFD: lnF, BI: 0.5, Enn: 0.75, ECC: 0.65, ESiSi: 0.35, dSi: 0, dC: 0.3, EdesSi: 2.2, EdesC: 4.0 };
     const csi = Math.max(0.2, Math.min(5, pr.CSi || 1));
     return { T: Math.max(1900, pr.T), lnFD: KP.lnFD, BI: KP.BI, Enn: KP.Enn, Eup: Cf ? KP.ECC : KP.ESiSi, Elo: Cf ? KP.ESiSi : KP.ECC, dUp: Cf ? KP.dC : KP.dSi, dLo: Cf ? KP.dSi : KP.dC,
       EdesUp: Cf ? KP.EdesC : KP.EdesSi, EdesLo: Cf ? KP.EdesSi : KP.EdesC, ratio: csi, face: faceOf() };
@@ -231,19 +253,39 @@ const Views = (() => {
     V.kmc.onmessage = ev => { if (ev.data.type === 'state') { V.kmcState = ev.data; V.kmcDirty = true; } };
     V.kmc.postMessage({ type: 'init', cfg: { Lx, Ly: 32, Lz: 32, Ns, params: kmcParams(pr) } }); V.kmc.postMessage({ type: 'run', on: V.view === 'atoms' && V.atomMode === 'kmc', speed: 30000 });
   }
+  // Step flow, drawn as a surface: the top bilayer of every column, plus the bilayers exposed on step risers.
+  // Periodic images: the cell is shown 2 × 2. Across the x seam the helical boundary lowers the surface by Ns bilayers
+  // (the miscut), across the y seam nothing changes, so step trains continue straight through the seams.
+  const TERR = ['#1d6f8c', '#2a9d8f', '#57c4a2', '#a3e0b5', '#e9f5c9', '#8fc9e8'];
   function drawKmc(sc) {
     const s = V.kmcState; if (!s) return; disposeGroup(sc.group);
-    const Lx = V.kmcLx || 48, Ly = 32, Lz = 32, occ = s.occ, Kb = s.Kbase, d = Cnm * 10 / 4, list = [], Cf = faceOf() === 'C', tops = s.tops;
-    let Kmax = Kb, Kmin = Infinity; for (let q = 0; q < tops.length; q++) { Kmax = Math.max(Kmax, tops[q]); Kmin = Math.min(Kmin, tops[q]); }
-    for (let q = 0; q < occ.length; q++) if (occ[q]) {
-      const sub = q & 1, cell = q >> 1, kr = Math.floor(cell / (Lx * Ly)), rem = cell - kr * Lx * Ly, j = Math.floor(rem / Lx), i = rem - j * Lx, K = Kb + ((kr - (Kb % Lz) + Lz) % Lz);
-      if (K < tops[j * Lx + i] - 2) continue;              // the top three bilayers of each column: terraces and steps
-      const L = LETTER[(((K + sub) % 4) + 4) % 4], [x, y] = site(i, j, L / 3), z = K * d + (sub ? d / 4 : 0), el = (sub === 0) === Cf ? 'Si' : 'C';
-      const c = V.colorBy === 'species' ? C[el] : ramp((K - Kmin + 1) / Math.max(1, Kmax - Kmin + 1), [[0, '#123049'], [0.35, '#1f8a63'], [0.7, '#5fd3a6'], [1, '#f2fff8']]);
-      list.push({ x: x - Lx * Anm * 10 * 0.75, y: z - (Kmax + Kmin) / 2 * d, z: -(y - Ly * Anm * 10 * Math.sqrt(3) / 4), c, s: el === 'Si' ? 1 : 0.72 });
+    const Lx = V.kmcLx || 48, Ly = 32, Lz = 32, Ns = V.kmcNs || 4, occ = s.occ, Kb = s.Kbase, d = Cnm * 10 / 4, a = Anm * 10, Cf = faceOf() === 'C', tops = s.tops;
+    const ring = K => ((K % Lz) + Lz) % Lz, at = (i, j, K, sub) => occ[((((ring(K)) * Ly + j) * Lx + i) << 1) | sub];
+    const top = (i, j) => { let K = Kb; const ii = ((i % Lx) + Lx) % Lx, sh = Math.floor(i / Lx) * Ns, jj = ((j % Ly) + Ly) % Ly; K = tops[jj * Lx + ii]; return K - sh; };  // helical image
+    const NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
+    let Kmin = Infinity, Kmax = -Infinity; for (let q = 0; q < tops.length; q++) { Kmin = Math.min(Kmin, tops[q]); Kmax = Math.max(Kmax, tops[q]); }
+    const list = [];
+    let nAd = 0;
+    for (const ix of [0, 1]) for (const iy of [0, 1]) for (let j = 0; j < Ly; j++) for (let i = 0; i < Lx; i++) {
+      const Kt = tops[j * Lx + i], nbTop = NB.map(([di, dj]) => top(i + di, j + dj)), lowN = Math.min(...nbTop), isAd = nbTop.every(v => v < Kt);
+      if (isAd && ix === 0 && iy === 0) nAd++;
+      const Klo = Math.max(Kt - 3, Math.min(Kt, lowN + 1));          // top bilayer + exposed riser bilayers
+      for (let K = Kt; K >= Klo; K--) for (let sub = 1; sub >= 0; sub--) {
+        if (!at(i, j, K, sub)) continue;
+        const L = LETTER[(((K + sub) % 4) + 4) % 4], [x, y] = site(i + ix * Lx, j + iy * Ly, L / 3, a), z = (K - ix * Ns) * d + (sub ? d / 4 : 0), el = (sub === 0) === Cf ? 'Si' : 'C';
+        let c;
+        if (V.colorBy === 'species') c = C[el];
+        else if (isAd && K === Kt) c = '#ffd166';
+        else { c = TERR[(((K - Kmin) % TERR.length) + TERR.length) % TERR.length]; if (K < Kt) c = col(c).multiplyScalar(0.62); }
+        list.push({ x: x - (Lx + 0.5 * Ly) * a, y: z - (Kmax + Kmin) / 2 * d, z: -(y - Ly * a * Math.sqrt(3) / 2), c, s: (el === 'Si' ? 1 : 0.74) * (isAd && K === Kt ? 1.15 : 1) });
+      }
     }
     sc.group.add(spheres(list, 0.62, 10));
-    V.kmcCount = list.length;
+    // outline of the simulation cell (the image at ix = iy = 0), at the mean surface height
+    const zc = (Kmax - Kmin) / 2 * d + 1.5, corner = (i, j) => { const [x, y] = site(i, j, 0, a); return new T3.Vector3(x - (Lx + 0.5 * Ly) * a, zc, -(y - Ly * a * Math.sqrt(3) / 2)); };
+    const loop = new T3.LineLoop(new T3.BufferGeometry().setFromPoints([corner(0, 0), corner(Lx, 0), corner(Lx, Ly), corner(0, Ly)]), new T3.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 }));
+    sc.group.add(loop);
+    V.kmcCount = list.length; V.kmcAd = nAd;
   }
   function islandSetup(pr, reset) {
     const dmu = V.dmu != null ? V.dmu : pr.dmuS, kin = PH.kinParams(proc().kinetics_js), om = Anm * Anm * Math.sqrt(3) / 2 * 1e-18;
@@ -257,8 +299,14 @@ const Views = (() => {
     for (let j = 0; j < L; j++) for (let i = 0; i < L; i++) {          // substrate: top bilayer B (upper), C (lower)
       const [x, y] = site(i, j, 0), [x2, y2] = site(i, j, 2 / 3); list.push({ x: x - off, y: 0, z: -(y - off * 0.55), c: col(C[up]).multiplyScalar(0.55), s: 0.85 }, { x: x2 - off, y: -d / 4, z: -(y2 - off * 0.55), c: col(C[lo]).multiplyScalar(0.5), s: 0.7 });
     }
+    // periodic images: shift the lattice so the centre of mass of the adatoms sits mid-cell (circular mean on the torus),
+    // then fold every atom into that window, so an island on a seam is drawn whole instead of split across the edges
+    let ci = 0, si = 0, cj = 0, sj = 0, nOcc = 0;
+    for (let s = 0; s < W.N; s++) if (W.occ[s]) { const i = s % L, j = ((s / L) | 0) % L; ci += Math.cos(2 * Math.PI * i / L); si += Math.sin(2 * Math.PI * i / L); cj += Math.cos(2 * Math.PI * j / L); sj += Math.sin(2 * Math.PI * j / L); nOcc++; }
+    const ic = nOcc ? Math.round(Math.atan2(si, ci) / (2 * Math.PI) * L) : 0, jc = nOcc ? Math.round(Math.atan2(sj, cj) / (2 * Math.PI) * L) : 0;
+    const fold = (v, c) => ((v - c + Math.floor(L / 2)) % L + L) % L;
     for (let s = 0; s < W.N; s++) if (W.occ[s]) {
-      const reg = s >= L * L ? 1 : 0, i = s % L, j = ((s / L) | 0) % L, [x, y] = W.pos(s).map(v => v * a), [xb, yb] = site(i, j, 0);
+      const reg = s >= L * L ? 1 : 0, i = fold(s % L, ic), j = fold(((s / L) | 0) % L, jc), f = (1 + reg) / 3, x = (i + f + 0.5 * (j + f)) * a, y = Math.sqrt(3) / 2 * (j + f) * a, [xb, yb] = site(i, j, 0);
       const cu = V.colorBy === 'species' ? col(C[up]) : col(reg ? C.bad : C.ok);
       list.push({ x: x - off, y: d, z: -(y - off * 0.55), c: cu, s: 1 }, { x: xb - off, y: 3 * d / 4, z: -(yb - off * 0.55), c: V.colorBy === 'species' ? col(C[lo]) : col(reg ? '#a03034' : '#1f8a63'), s: 0.75 });
     }
@@ -282,7 +330,7 @@ const Views = (() => {
     if (V.atomMode === 'kmc') { startKmc(pr); V.kmc && V.kmc.postMessage({ type: 'run', on: true, speed: 30000 }); let acc = 1; sc.tick = dt => { acc += dt; if (V.kmcDirty) { V.kmcDirty = false; drawKmc(sc); if (acc > 0.8) { acc = 0; live(); } } }; if (!V.kmcState) disposeGroup(sc.group); }
     else if (V.atomMode === 'island') { islandSetup(pr, reset); let acc = 0, acc2 = 0; sc.tick = dt => { V.island.run(120000); acc += dt; acc2 += dt; if (acc > 0.12) { acc = 0; drawIsland(sc); } if (acc2 > 0.6) { acc2 = 0; live(); } }; drawIsland(sc); }
     else { sc.tick = null; drawPoly(sc); }
-    const dist = { kmc: 175, island: 125, poly: 58 }[V.atomMode];
+    const dist = { kmc: 430, island: 175, poly: 64 }[V.atomMode];
     if (sc.framed !== V.atomMode) { sc.framed = V.atomMode; if (V.atomMode === 'poly') sc.camera.position.set(dist * 0.22, dist * 0.16, dist); else sc.camera.position.set(0, dist * 0.62, dist * 0.82); sc.controls.target.set(0, V.atomMode === 'poly' ? 0 : -4, 0); sc.controls.update(); }
     V.atomPr = pr;
   }
@@ -317,7 +365,7 @@ const Views = (() => {
           ['σ vapour / σ at terrace max', `${f3(sp.sigLoc, 3)} / ${f3(sp.smax, 3)}`],
           ['Critical island N*, r*', cnt ? `${f3(cnt.nstar, 0)} units, ${f3(cnt.rstar_nm, 1)} nm` : '—'], ['Barrier ΔG*/kT', cnt ? f3(cnt.dg_kT, 1) : '—'],
           ['2D rate J (4H/6H/3C)', ['4H', '6H', '3C'].map(a => f3(sp.rates[a], 1)).join(' / ') + ' m⁻²s⁻¹'],
-          ...(ss ? [['Mean bunch', `${f3(ss.meanBunchBL, 1)} bilayers (${f3(ss.meanBunchNm, 2)} nm)`, '4H: two step types with different kinetics pair up into half-unit-cell (0.5 nm) steps; macrosteps need larger bunching.'], ['Terrace spread (CV)', f3(ss.cv, 2)]] : [['Spiral step height', '0.5 nm', 'A 1c TSD (1.0 nm) splits into two half-unit-cell arms; 0.5 nm trains are what AFM shows on C-facets (Kwansei 2021).']])]) : '');
+          ...(ss ? [['Mean bunch', `${f3(ss.meanBunchBL, 1)} bilayers (${f3(ss.meanBunchNm, 2)} nm)`, '4H: two step types with different kinetics pair up into half-unit-cell (0.5 nm) steps; macrosteps need larger bunching.'], ['Terrace spread (CV)', f3(ss.cv, 2)]] : [['Spiral step height', '0.5 nm', 'A 1c TSD (1.0 nm) splits into two half-unit-cell arms; 0.5 nm trains are what AFM shows on C-facets (Kwansei 2021).']])]) : '<div class="small muted" style="margin-top:6px">Example surface: a 4° vicinal step train at 2230 °C. Run a recipe (or a steady state) and click the wafer on the Boule tab to see the point you pick.</div>');
     } else if (V.view === 'atoms') {
       const p = V.atomPr || {}, ip = V.islandP;
       body = `<div class="seg" id="aMode" style="margin-bottom:8px">${[['kmc', 'Step flow (KMC)'], ['island', '2D island'], ['poly', 'Polytypes']].map(([k, v]) => `<button data-m="${k}" class="${V.atomMode === k ? 'on' : ''}">${v}</button>`).join('')}</div>
@@ -340,7 +388,7 @@ const Views = (() => {
     if (V.atomMode === 'kmc') { const ks = V.kmcState && V.kmcState.stats;
         return kv([['Lattice', '4H ABCB, Si + C sublattices, true bond geometry', 'Krzyżewski & Załuska-Kotur scheme: NN Si–C bonds (3 tilted + 1 vertical), NNN same-species; hops to supported NNN sites.'],
           ['Probe T', `${f3(p.T - 273.15, 0)} °C`], ['Vapour C/Si at the probe', f3(p.CSi, 2)], ['Steps in the window', `${V.kmcNs || '—'} (terrace ≈ ${f3((V.kmcLx || 48) * Anm / (V.kmcNs || 4), 1)} nm)`, p.facet || p.L * 1e9 > 7.4 ? `The probe terrace is ${f3(p.L * 1e9, 0)} nm; the window caps at 7.4 nm (96 columns, 4 steps).` : 'Window width matches the probe terrace (4 steps = one 4H period).'],
-          ['Grown bilayers', ks ? f3(ks.layers, 2) : '—'], ['Adatoms (lower/upper)', ks ? `${ks.adLo} / ${ks.adUp}` : '—'], ['Atoms shown (top 3 bilayers per column)', V.kmcCount || '—', 'Flux runs ~10⁴× faster than in the furnace so steps move in seconds: read regimes, not times.']]);
+          ['Grown bilayers', ks ? f3(ks.layers, 2) : '—'], ['Adatoms (lower/upper)', ks ? `${ks.adLo} / ${ks.adUp}` : '—'], ['Isolated adatoms on terraces (gold)', V.kmcAd != null ? V.kmcAd : '—'], ['Atoms shown', V.kmcCount || '—', 'Surface and step risers of the simulation cell, drawn 2 × 2 with periodic images (outline = one cell; across x the helical boundary drops the surface by the miscut). The flux is ~10⁸× the furnace\'s so steps move in seconds: read regimes, not times.']]);
     }
     if (V.atomMode === 'island') {
         const isl = V.island ? V.island.islands(4) : [], nf = isl.filter(x => x.reg).length, cnt = ip ? SiCIsland.cntIsland(ip.dmu, ip.T, ip.Eb) : null, cntf = ip ? SiCIsland.cntIsland(ip.dmu, ip.T, ip.Eb, ip.eps) : null;
@@ -378,6 +426,12 @@ const Views = (() => {
     if (on) { const sc = V.scenes[{ boule: 'vBoule', morphology: 'vMorph', atoms: 'vAtoms' }[v]]; if (sc) setTimeout(() => sc.resize(), 0); refresh(true); }
   }
   function setTime(t) { V.t = t; if (V.view !== 'furnace') { if (V.view === 'atoms' && V.atomMode !== 'poly') { const st = state(); if (st) { V.atomPr = st.probe; if (V.atomMode === 'kmc') startKmc(st.probe); else islandSetup(st.probe, false); } panel(); } else refresh(); } }
-  function onResult() { V.histKey = null; V.t = null; if (V.view !== 'furnace') refresh(true); }
-  return { setView, setTime, onResult, refresh, state, get view() { return V.view; }, V };
+  function onResult() { V.histKey = null; V.t = null; if (V.view !== 'furnace' && V.view !== 'furnace-hidden') refresh(true); }
+  let liveT = 0;
+  function onLive() {            // a new front profile arrived during a run: follow it (throttled; KMC keeps running)
+    const now = performance.now(); if (now - liveT < 900) return; liveT = now; V.t = null;
+    if (V.view === 'boule' || V.view === 'morphology') refresh(false);
+    else if (V.view === 'atoms') { const st = state(); if (st && V.atomMode !== 'poly') { V.atomPr = st.probe; if (V.atomMode === 'kmc') startKmc(st.probe); else islandSetup(st.probe, false); } panel(); }
+  }
+  return { setView, setTime, onResult, onLive, refresh, state, get view() { return V.view; }, V };
 })();
