@@ -76,8 +76,11 @@ class SourceBed:
         c, cg = furnace.case, furnace.cg
         proc = furnace.spec.get("process", {}) or {}
         self.p = bed_params(proc)
-        self.src = (cg.role == "source") & c.active
-        self.plate = (cg.role == "plate") & c.active
+        # a porous-graphite part drawn inside the source region (e.g. a plate over the powder) is a graphite
+        # skeleton, not SiC powder: it joins the plate cells
+        pg_in_src = (cg.role == "source") & (cg.material == "porous_graphite")
+        self.src = (cg.role == "source") & ~pg_in_src & c.active
+        self.plate = ((cg.role == "plate") | pg_in_src) & c.active
         self.mask = self.src | self.plate
         V = np.where(self.mask, c.vol, 0.0)
         self.V = V

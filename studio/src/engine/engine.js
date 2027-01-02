@@ -208,7 +208,7 @@ function runCase(spec, opts = {}, onProgress) {
     let snapNow = null;
     if (F.t - lastField >= fieldsEvery - 1e-9 || kk === nOut - 1) { snapNow = fieldSnapshot(F, tr, boule, poly); snaps.push(snapNow); lastField = F.t; }
     series.push(row);
-    if (onProgress) onProgress(F.t / total, row, snapNow);
+    if (onProgress) onProgress(F.t / total, row, snapNow, profiles.length ? profiles[profiles.length - 1] : null);
   }
   const nuclei = {}; let totalN = 0;
   if (rFront) { const edges = [0]; for (let q = 1; q < rFront.length; q++) edges.push((rFront[q] + rFront[q - 1]) / 2); edges.push(boule.seedRadius());

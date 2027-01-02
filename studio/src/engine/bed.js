@@ -25,7 +25,8 @@ function createBed(F) {
   const e0 = p.source_porosity, ep = ((proc.porous_plate || {}).porosity ?? 0.4);
   const NSiC = new Float64Array(N), NC = new Float64Array(N), NSi = new Float64Array(N);
   for (let k = 0; k < N; k++) {
-    src[k] = cs.role[k] === 'source' && c.active[k] ? 1 : 0; plate[k] = cs.role[k] === 'plate' && c.active[k] ? 1 : 0; mask[k] = src[k] | plate[k];
+    const pgIn = cs.role[k] === 'source' && cs.material[k] === 'porous_graphite';   // porous graphite drawn in the source: a plate, not powder
+    src[k] = cs.role[k] === 'source' && !pgIn && c.active[k] ? 1 : 0; plate[k] = (cs.role[k] === 'plate' || pgIn) && c.active[k] ? 1 : 0; mask[k] = src[k] | plate[k];
     V[k] = mask[k] ? c.vol[k] : 0; rhoRes[k] = plate[k] ? RHO_GRAPHITE : p.residue_density; rg[k] = (plate[k] ? 0.5 * p.plate_pore_mm : 0.5 * p.source_grain_mm) * 1e-3;
     NSiC[k] = src[k] ? (1 - e0) * V[k] * RHO_SIC / M_SIC : 0; NC[k] = plate[k] ? (1 - ep) * V[k] * RHO_GRAPHITE / M_C : 0;
   }
